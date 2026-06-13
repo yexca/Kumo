@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { createToken, deleteToken, listTokens } from '../api/client.js';
   import { t } from '../i18n/index.js';
+  import LanguageSwitch from '../components/LanguageSwitch.svelte';
 
   export let user;
   export let permissions = [];
@@ -76,6 +77,7 @@
       {#if permissions.includes('users.update') || permissions.includes('audit.view')}
         <button class="secondary" type="button" on:click={() => onNavigate('admin')}>{t('nav.admin')}</button>
       {/if}
+      <LanguageSwitch />
       <button class="secondary" on:click={onLogout}>{t('images.logout')}</button>
     </nav>
   </header>

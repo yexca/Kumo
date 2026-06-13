@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import { createSignedURL, deleteImage, listImages, uploadBatch, uploadImage } from '../api/client.js';
   import { t } from '../i18n/index.js';
+  import LanguageSwitch from '../components/LanguageSwitch.svelte';
 
   export let user;
   export let permissions = [];
@@ -20,6 +21,8 @@
   let libraryError = '';
   let signedMinutes = {};
   let signedLinks = {};
+  let previewImage = null;
+  let previewZoomed = false;
 
   $: canUpload = permissions.includes('images.upload');
   $: canDelete = permissions.includes('images.delete_own');
@@ -123,6 +126,25 @@
     signedMinutes = { ...signedMinutes, [id]: value };
   }
 
+  function openPreview(image) {
+    previewImage = image;
+    previewZoomed = false;
+  }
+
+  function closePreview() {
+    previewImage = null;
+    previewZoomed = false;
+  }
+
+  function togglePreviewZoom() {
+    previewZoomed = !previewZoomed;
+  }
+
+  function handlePreviewKeydown(event) {
+    if (!previewImage) return;
+    if (event.key === 'Escape') closePreview();
+  }
+
   function errorText(code, fallback) {
     const labels = {
       missing_file: t('upload.errors.missingFile'),
@@ -157,6 +179,8 @@
   }
 </script>
 
+<svelte:window on:keydown={handlePreviewKeydown} />
+
 <main class="app-screen">
   <header class="topbar">
     <div>
@@ -169,6 +193,7 @@
       {#if canAdmin}
         <button class="secondary" type="button" on:click={() => onNavigate('admin')}>{t('nav.admin')}</button>
       {/if}
+      <LanguageSwitch />
       <button class="secondary" on:click={onLogout}>{t('images.logout')}</button>
     </nav>
   </header>
@@ -288,9 +313,9 @@
         <div class="image-grid">
           {#each images as image}
             <article class="image-card">
-              <a href={image.url} target="_blank" rel="noreferrer">
+              <button class="image-preview-button" type="button" on:click={() => openPreview(image)} aria-label={`${t('images.preview')}: ${image.original_filename}`}>
                 <img src={image.url} alt={image.original_filename} loading="lazy" />
-              </a>
+              </button>
               <div class="image-meta">
                 <strong>{image.original_filename}</strong>
                 <small>{formatDate(image.created_at)} · {formatSize(image.file_size)} · {image.mime_type}</small>
@@ -314,3 +339,24 @@
     </div>
   </section>
 </main>
+
+{#if previewImage}
+  <div class="image-viewer" role="dialog" aria-modal="true" aria-label={t('images.preview')}>
+    <div class="image-viewer-toolbar">
+      <div>
+        <strong>{previewImage.original_filename}</strong>
+        <small>{previewZoomed ? t('images.originalSize') : t('images.fitToWindow')}</small>
+      </div>
+      <button class="secondary compact" type="button" on:click={closePreview}>{t('common.close')}</button>
+    </div>
+    <button
+      class:zoomed={previewZoomed}
+      class="image-stage"
+      type="button"
+      on:click={togglePreviewZoom}
+      aria-label={previewZoomed ? t('images.fitToWindow') : t('images.originalSize')}
+    >
+      <img class:zoomed={previewZoomed} src={previewImage.url} alt={previewImage.original_filename} />
+    </button>
+  </div>
+{/if}

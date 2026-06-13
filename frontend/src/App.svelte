@@ -32,13 +32,17 @@
     </section>
   </main>
 {:else if $session.authenticated}
-  {#if view === 'tokens'}
-    <Tokens user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
-  {:else if view === 'admin' && canAdmin}
-    <Admin user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
-  {:else}
-    <ImagesHome user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
-  {/if}
+  {#key $session.locale}
+    {#if view === 'tokens'}
+      <Tokens user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
+    {:else if view === 'admin' && canAdmin}
+      <Admin user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
+    {:else}
+      <ImagesHome user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
+    {/if}
+  {/key}
 {:else}
-  <Login />
+  {#key $session.locale}
+    <Login />
+  {/key}
 {/if}

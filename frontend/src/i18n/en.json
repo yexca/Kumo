@@ -1,6 +1,10 @@
 {
   "common": {
-    "loading": "Loading"
+    "loading": "Loading",
+    "language": "Language",
+    "english": "English",
+    "simplifiedChinese": "Simplified Chinese",
+    "close": "Close"
   },
   "nav": {
     "label": "Primary navigation",
@@ -28,7 +32,10 @@
     "signedUrl": "Signed URL",
     "signedMinutes": "Signed URL minutes",
     "delete": "Delete",
-    "deleteConfirm": "Delete this image?"
+    "deleteConfirm": "Delete this image?",
+    "preview": "Preview image",
+    "fitToWindow": "Fit to window",
+    "originalSize": "Original size"
   },
   "tokens": {
     "title": "API Tokens",
