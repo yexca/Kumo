@@ -41,6 +41,9 @@ func (a *API) adminPatchSettings(w http.ResponseWriter, r *http.Request) {
 		AnonymousRateWindow       *int    `json:"anonymous_rate_window"`
 		RateLimitExceededBehavior *string `json:"rate_limit_exceeded_behavior"`
 		NoRefererBehavior         *string `json:"no_referer_behavior"`
+		BlockResponseMode         *string `json:"block_response_mode"`
+		BlockRedirectURL          *string `json:"block_redirect_url"`
+		AccessLogEnabled          *bool   `json:"access_log_enabled"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		a.writeError(w, r, http.StatusBadRequest, "invalid_request", "Invalid request body.")
@@ -62,6 +65,15 @@ func (a *API) adminPatchSettings(w http.ResponseWriter, r *http.Request) {
 	if req.NoRefererBehavior != nil {
 		next.NoRefererBehavior = strings.TrimSpace(*req.NoRefererBehavior)
 	}
+	if req.BlockResponseMode != nil {
+		next.BlockResponseMode = strings.TrimSpace(*req.BlockResponseMode)
+	}
+	if req.BlockRedirectURL != nil {
+		next.BlockRedirectURL = strings.TrimSpace(*req.BlockRedirectURL)
+	}
+	if req.AccessLogEnabled != nil {
+		next.AccessLogEnabled = *req.AccessLogEnabled
+	}
 	next = settings.NormalizeAccessSettings(next)
 	if err := a.settings.SetMany(r.Context(), map[string]any{
 		"global_access_mode":           next.GlobalAccessMode,
@@ -70,6 +82,10 @@ func (a *API) adminPatchSettings(w http.ResponseWriter, r *http.Request) {
 		"rate_limit_exceeded_behavior": next.RateLimitExceededBehavior,
 		"no_referer_behavior":          next.NoRefererBehavior,
 		"allow_no_referer":             next.NoRefererBehavior != "deny",
+		"block_response_mode":          next.BlockResponseMode,
+		"block_redirect_url":           next.BlockRedirectURL,
+		"access_log_enabled":           next.AccessLogEnabled,
+		"access_logging_enabled":       next.AccessLogEnabled,
 	}, &actor.ID); err != nil {
 		a.writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.")
 		return

@@ -290,8 +290,23 @@ select:focus {
   gap: 10px;
 }
 
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
 .inline-form.tight {
   min-width: 220px;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
 }
 
 .admin-grid {
@@ -316,6 +331,7 @@ select:focus {
 td code {
   min-width: 0;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 table {

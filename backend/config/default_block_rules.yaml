@@ -1,0 +1,68 @@
+# Default block rules for review and optional import.
+# IP and CIDR ownership changes over time; review these values before production use.
+rules:
+  - type: user_agent
+    value: TencentTraveler
+    organization: Tencent
+    description: Tencent browser and crawler family
+    enabled: true
+  - type: user_agent
+    value: QQBrowser
+    organization: Tencent
+    description: QQBrowser crawler and preview clients
+    enabled: true
+  - type: domain_suffix
+    value: qcloud.com
+    organization: Tencent
+    description: Tencent Cloud infrastructure domain suffix
+    enabled: true
+  - type: cidr
+    value: 43.128.0.0/10
+    organization: Tencent
+    description: Tencent Cloud published network range; review before production use
+    enabled: true
+  - type: domain_suffix
+    value: aliyuncs.com
+    organization: Alibaba
+    description: Alibaba Cloud infrastructure domain suffix
+    enabled: true
+  - type: user_agent
+    value: Aliyun
+    organization: Alibaba
+    description: Alibaba Cloud and crawler clients
+    enabled: true
+  - type: cidr
+    value: 47.52.0.0/15
+    organization: Alibaba
+    description: Alibaba Cloud published network range; review before production use
+    enabled: true
+  - type: user_agent
+    value: Baiduspider
+    organization: Baidu
+    description: Baidu search crawler
+    enabled: true
+  - type: domain_suffix
+    value: baidu.com
+    organization: Baidu
+    description: Baidu crawler and preview infrastructure
+    enabled: true
+  - type: user_agent
+    value: zgrab
+    organization: Scanner
+    description: Common internet scanner
+    enabled: true
+  - type: user_agent
+    value: masscan
+    organization: Scanner
+    description: Common internet scanner
+    enabled: true
+  - type: user_agent
+    value: Bytespider
+    organization: Crawler
+    description: Common social and content crawler
+    enabled: true
+  - type: domain_suffix
+    value: wechat.com
+    organization: SNS Review
+    description: Social preview and review infrastructure
+    enabled: true

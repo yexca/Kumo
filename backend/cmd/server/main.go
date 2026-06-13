@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"image-host/backend/internal/blocklist"
 	"image-host/backend/internal/bootstrap"
 	"image-host/backend/internal/config"
 	"image-host/backend/internal/db"
@@ -48,6 +49,12 @@ func run() error {
 
 	if err := db.RunMigrations(conn, cfg.MigrationsPath); err != nil {
 		return fmt.Errorf("migrations: %w", err)
+	}
+	if err := blocklist.SeedFromSQL(context.Background(), conn, cfg.BlockRulesSeedPath); err != nil {
+		return fmt.Errorf("block rules seed: %w", err)
+	}
+	if err := blocklist.ImportYAML(context.Background(), conn, cfg.BlockRulesConfigPath); err != nil {
+		return fmt.Errorf("block rules config: %w", err)
 	}
 
 	if err := settings.SeedDefaults(context.Background(), conn, cfg); err != nil {

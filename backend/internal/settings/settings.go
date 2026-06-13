@@ -21,6 +21,9 @@ type AccessSettings struct {
 	AnonymousRateWindow       int    `json:"anonymous_rate_window"`
 	RateLimitExceededBehavior string `json:"rate_limit_exceeded_behavior"`
 	NoRefererBehavior         string `json:"no_referer_behavior"`
+	BlockResponseMode         string `json:"block_response_mode"`
+	BlockRedirectURL          string `json:"block_redirect_url"`
+	AccessLogEnabled          bool   `json:"access_log_enabled"`
 }
 
 func NewService(db *sql.DB, cfg config.Config) *Service {
@@ -41,6 +44,7 @@ func SeedDefaults(ctx context.Context, conn *sql.DB, cfg config.Config) error {
 		"rate_limit_exceeded_behavior": "429",
 		"block_response_mode":          "404",
 		"block_redirect_url":           "",
+		"access_log_enabled":           false,
 		"svg_upload_enabled":           false,
 		"access_logging_enabled":       false,
 	}
@@ -66,6 +70,10 @@ func (s *Service) Access(ctx context.Context) (AccessSettings, error) {
 		"rate_limit_exceeded_behavior",
 		"no_referer_behavior",
 		"allow_no_referer",
+		"block_response_mode",
+		"block_redirect_url",
+		"access_log_enabled",
+		"access_logging_enabled",
 	})
 	if err != nil {
 		return AccessSettings{}, err
@@ -76,6 +84,8 @@ func (s *Service) Access(ctx context.Context) (AccessSettings, error) {
 		AnonymousRateWindow:       60,
 		RateLimitExceededBehavior: "429",
 		NoRefererBehavior:         "allow",
+		BlockResponseMode:         "404",
+		BlockRedirectURL:          "",
 	}
 	if value, ok := stringValue(values["global_access_mode"]); ok {
 		result.GlobalAccessMode = value
@@ -95,6 +105,17 @@ func (s *Service) Access(ctx context.Context) (AccessSettings, error) {
 		result.NoRefererBehavior = value
 	} else if value, ok := boolValue(values["allow_no_referer"]); ok && !value {
 		result.NoRefererBehavior = "deny"
+	}
+	if value, ok := stringValue(values["block_response_mode"]); ok {
+		result.BlockResponseMode = value
+	}
+	if value, ok := stringValue(values["block_redirect_url"]); ok {
+		result.BlockRedirectURL = value
+	}
+	if value, ok := boolValue(values["access_log_enabled"]); ok {
+		result.AccessLogEnabled = value
+	} else if value, ok := boolValue(values["access_logging_enabled"]); ok {
+		result.AccessLogEnabled = value
 	}
 	result = NormalizeAccessSettings(result)
 	return result, nil
@@ -148,6 +169,11 @@ func NormalizeAccessSettings(input AccessSettings) AccessSettings {
 	}
 	if input.NoRefererBehavior != "deny" {
 		input.NoRefererBehavior = "allow"
+	}
+	switch input.BlockResponseMode {
+	case "403", "301":
+	default:
+		input.BlockResponseMode = "404"
 	}
 	return input
 }

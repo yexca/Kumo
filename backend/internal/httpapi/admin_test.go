@@ -8,12 +8,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"image-host/backend/internal/auth"
+	"image-host/backend/internal/blocklist"
 	"image-host/backend/internal/config"
 	"image-host/backend/internal/db"
 	"image-host/backend/internal/logging"
@@ -184,6 +186,116 @@ func TestAnonymousRateLimit(t *testing.T) {
 	}
 }
 
+func TestBlockRuleTakesPriorityAndWritesLog(t *testing.T) {
+	api, conn := testAPI(t)
+	userID := seedUser(t, conn, "uploader", "uploader", "active")
+	imageID := seedImage(t, api, conn, userID, []byte("blocked image"))
+	insertBlockRule(t, conn, "user_agent", "BadBot")
+	if err := api.blocker.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	setSetting(t, conn, "no_referer_behavior", "deny")
+
+	req := httptest.NewRequest(http.MethodGet, "/i/"+imageID, nil)
+	req.Header.Set("User-Agent", "Mozilla BadBot/1.0")
+	rec := httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("blocked response = %d %s", rec.Code, rec.Body.String())
+	}
+
+	logPath := filepath.Join(api.cfg.LogPath, "blocked-"+time.Now().UTC().Format("2006-01-02")+".log")
+	bytes, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(bytes), `"matched_rule_type":"user_agent"`) {
+		t.Fatalf("blocked log missing rule: %s", string(bytes))
+	}
+}
+
+func TestBlockResponseModes(t *testing.T) {
+	api, conn := testAPI(t)
+	userID := seedUser(t, conn, "uploader", "uploader", "active")
+	imageID := seedImage(t, api, conn, userID, []byte("blocked image"))
+	insertBlockRule(t, conn, "user_agent", "BadBot")
+	if err := api.blocker.Refresh(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	setSetting(t, conn, "block_response_mode", "403")
+	req := httptest.NewRequest(http.MethodGet, "/i/"+imageID, nil)
+	req.Header.Set("User-Agent", "BadBot")
+	rec := httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("403 mode response = %d %s", rec.Code, rec.Body.String())
+	}
+
+	setSetting(t, conn, "block_response_mode", "301")
+	setSetting(t, conn, "block_redirect_url", "https://example.com/blocked")
+	req = httptest.NewRequest(http.MethodGet, "/i/"+imageID, nil)
+	req.Header.Set("User-Agent", "BadBot")
+	rec = httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusMovedPermanently || rec.Header().Get("Location") != "https://example.com/blocked" {
+		t.Fatalf("301 mode response = %d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+
+	setSetting(t, conn, "block_redirect_url", "")
+	req = httptest.NewRequest(http.MethodGet, "/i/"+imageID, nil)
+	req.Header.Set("User-Agent", "BadBot")
+	rec = httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("301 without redirect fallback = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAdminBlockRuleCRUD(t *testing.T) {
+	api, conn := testAPI(t)
+	adminID := seedUser(t, conn, "admin", "admin", "active")
+	cookie := testSession(t, api, adminID)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/block-rules", bytes.NewBufferString(`{"type":"user_agent","value":"BadBot","organization":"Test","enabled":true}`))
+	req.AddCookie(cookie)
+	rec := httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create response = %d %s", rec.Code, rec.Body.String())
+	}
+	var created struct {
+		Data blocklist.Rule `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+
+	req = httptest.NewRequest(http.MethodPatch, "/api/v1/admin/block-rules/"+created.Data.ID, bytes.NewBufferString(`{"enabled":false}`))
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch response = %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/block-rules?enabled=false", nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), created.Data.ID) {
+		t.Fatalf("list response = %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodDelete, "/api/v1/admin/block-rules/"+created.Data.ID, nil)
+	req.AddCookie(cookie)
+	rec = httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete response = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func testAPI(t *testing.T) (*API, *sql.DB) {
 	t.Helper()
 	conn, err := db.Open(filepath.Join(t.TempDir(), "app.db"))
@@ -194,7 +306,8 @@ func testAPI(t *testing.T) (*API, *sql.DB) {
 	if err := db.RunMigrations(conn, filepath.Join("..", "..", "migrations")); err != nil {
 		t.Fatal(err)
 	}
-	logger, err := logging.New(t.TempDir())
+	logDir := t.TempDir()
+	logger, err := logging.New(logDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,13 +315,23 @@ func testAPI(t *testing.T) (*API, *sql.DB) {
 	cfg := config.Config{
 		PublicBaseURL:     "http://localhost:7651",
 		UploadPath:        t.TempDir(),
-		LogPath:           t.TempDir(),
+		LogPath:           logDir,
 		SigningSecret:     "test-secret",
 		DefaultAccessMode: "public",
 		MaxUploadBytes:    1024 * 1024,
 		MaxBatchFiles:     10,
 	}
 	return New(Dependencies{DB: conn, Config: cfg, Logger: logger}), conn
+}
+
+func insertBlockRule(t *testing.T, conn *sql.DB, ruleType, value string) {
+	t.Helper()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := conn.Exec(`INSERT INTO block_rules(id, type, value, source, enabled, created_at, updated_at)
+		VALUES (?, ?, ?, 'admin', 1, ?, ?)`, uuid.NewString(), ruleType, value, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func seedUser(t *testing.T, conn *sql.DB, username, role, status string) string {

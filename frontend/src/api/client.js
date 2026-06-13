@@ -173,6 +173,42 @@ export function deleteAllowedDomain(id) {
   return api(`/api/v1/admin/allowed-domains/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
+export function listBlockRules(filters = {}) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== null && value !== '') params.set(key, value);
+  }
+  const query = params.toString();
+  return api(`/api/v1/admin/block-rules${query ? `?${query}` : ''}`);
+}
+
+export function createBlockRule(rule) {
+  return api('/api/v1/admin/block-rules', {
+    method: 'POST',
+    body: JSON.stringify(rule)
+  });
+}
+
+export function updateBlockRule(id, patch) {
+  return api(`/api/v1/admin/block-rules/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch)
+  });
+}
+
+export function deleteBlockRule(id) {
+  return api(`/api/v1/admin/block-rules/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function listAdminLogs(filters = {}) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== null && value !== '') params.set(key, value);
+  }
+  const query = params.toString();
+  return api(`/api/v1/admin/logs${query ? `?${query}` : ''}`);
+}
+
 export function listAuditLogs(filters = {}) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {

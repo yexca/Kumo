@@ -1,17 +1,22 @@
 <script>
   import { onMount } from 'svelte';
   import {
+    createBlockRule,
     createAllowedDomain,
     createAdminUser,
     createSignedURL,
     deleteAdminImage,
     deleteAllowedDomain,
+    deleteBlockRule,
     getAdminSettings,
     listAllowedDomains,
     listAdminImages,
     listAdminUsers,
+    listAdminLogs,
     listAuditLogs,
+    listBlockRules,
     resetAdminPassword,
+    updateBlockRule,
     updateAdminSettings,
     updateAllowedDomain,
     updateAdminUser
@@ -25,25 +30,38 @@
 
   const roles = ['super_admin', 'admin', 'uploader', 'readonly', 'disabled'];
   const statuses = ['active', 'disabled'];
+  const ruleTypes = ['domain', 'domain_suffix', 'ip', 'cidr', 'user_agent'];
+  const ruleSources = ['', 'seed', 'config', 'admin'];
+  const logTypes = ['blocked', 'app', 'audit', 'auth', 'upload', 'access'];
 
   let tab = 'users';
   let users = [];
   let images = [];
   let auditLogs = [];
   let domains = [];
+  let blockRules = [];
+  let logEntries = [];
+  let logExists = true;
   let error = '';
   let notice = '';
   let loading = true;
   let imageFilters = { uploader: '', mime_type: '', from: '', to: '' };
   let auditFilters = { actor: '', action: '', limit: '100' };
+  let blockFilters = { type: '', organization: '', enabled: '', source: '' };
+  let logFilters = { type: 'blocked', date: today(), offset: 0, limit: '100' };
+  let nextLogOffset = 0;
   let accessSettings = {
     global_access_mode: 'public',
     anonymous_rate_limit: 120,
     anonymous_rate_window: 60,
     rate_limit_exceeded_behavior: '429',
-    no_referer_behavior: 'allow'
+    no_referer_behavior: 'allow',
+    block_response_mode: '404',
+    block_redirect_url: '',
+    access_log_enabled: false
   };
   let newDomain = { pattern: '', enabled: true };
+  let newRule = { type: 'user_agent', value: '', organization: '', description: '', enabled: true };
   let signedMinutes = {};
   let signedLinks = {};
   let newUser = {
@@ -65,7 +83,7 @@
     loading = true;
     error = '';
     try {
-      await Promise.all([refreshUsers(), refreshImages(), refreshAudit(), refreshSettings(), refreshDomains()]);
+      await Promise.all([refreshUsers(), refreshImages(), refreshAudit(), refreshSettings(), refreshDomains(), refreshBlockRules(), refreshLogs()]);
     } catch (err) {
       error = err.message || t('admin.error');
     } finally {
@@ -97,14 +115,32 @@
     domains = data.domains || [];
   }
 
+  async function refreshBlockRules() {
+    const data = await listBlockRules(blockFilters);
+    blockRules = data.rules || [];
+  }
+
+  async function refreshLogs(offset = Number(logFilters.offset) || 0) {
+    const data = await listAdminLogs({ ...logFilters, offset });
+    logEntries = data.entries || [];
+    logExists = data.exists !== false;
+    nextLogOffset = data.next_offset || offset;
+    logFilters = { ...logFilters, offset };
+  }
+
   async function saveSettings() {
     error = '';
     notice = '';
+    if (accessSettings.block_response_mode === '301' && !String(accessSettings.block_redirect_url || '').trim()) {
+      error = t('admin.redirectRequired');
+      return;
+    }
     try {
       accessSettings = await updateAdminSettings({
         ...accessSettings,
         anonymous_rate_limit: Number(accessSettings.anonymous_rate_limit) || 0,
-        anonymous_rate_window: Number(accessSettings.anonymous_rate_window) || 60
+        anonymous_rate_window: Number(accessSettings.anonymous_rate_window) || 60,
+        access_log_enabled: Boolean(accessSettings.access_log_enabled)
       });
       notice = t('admin.settingsSaved');
       await refreshAudit();
@@ -145,6 +181,58 @@
     await deleteAllowedDomain(item.id);
     await refreshDomains();
     await refreshAudit();
+  }
+
+  async function addBlockRule() {
+    error = '';
+    notice = '';
+    try {
+      await createBlockRule({
+        ...newRule,
+        organization: newRule.organization || null,
+        description: newRule.description || null
+      });
+      newRule = { type: 'user_agent', value: '', organization: '', description: '', enabled: true };
+      notice = t('admin.blockRuleCreated');
+      await refreshBlockRules();
+      await refreshAudit();
+    } catch (err) {
+      error = err.message || t('admin.error');
+    }
+  }
+
+  async function saveBlockRule(item) {
+    error = '';
+    notice = '';
+    try {
+      await updateBlockRule(item.id, {
+        type: item.type,
+        value: item.value,
+        organization: item.organization || '',
+        description: item.description || '',
+        enabled: item.enabled,
+        source: item.source
+      });
+      notice = t('admin.blockRuleSaved');
+      await refreshBlockRules();
+      await refreshAudit();
+    } catch (err) {
+      error = err.message || t('admin.error');
+    }
+  }
+
+  async function removeBlockRule(item) {
+    if (!confirm(t('admin.deleteBlockRuleConfirm'))) return;
+    await deleteBlockRule(item.id);
+    await refreshBlockRules();
+    await refreshAudit();
+  }
+
+  async function changeLogPage(direction) {
+    const current = Number(logFilters.offset) || 0;
+    const limit = Number(logFilters.limit) || 100;
+    const next = direction === 'next' ? nextLogOffset : Math.max(0, current - limit);
+    await refreshLogs(next);
   }
 
   async function createUser() {
@@ -235,6 +323,15 @@
     if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
     return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
   }
+
+  function today() {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  function logPreview(entry) {
+    if (entry.json) return JSON.stringify(entry.json);
+    return entry.raw || '';
+  }
 </script>
 
 <main class="app-screen">
@@ -257,6 +354,7 @@
       <button class:active={tab === 'images'} class="secondary" type="button" on:click={() => (tab = 'images')}>{t('admin.images')}</button>
       <button class:active={tab === 'settings'} class="secondary" type="button" on:click={() => (tab = 'settings')}>{t('admin.settings')}</button>
       <button class:active={tab === 'domains'} class="secondary" type="button" on:click={() => (tab = 'domains')}>{t('admin.domains')}</button>
+      <button class:active={tab === 'blockRules'} class="secondary" type="button" on:click={() => (tab = 'blockRules')}>{t('admin.blockRules')}</button>
       <button class:active={tab === 'audit'} class="secondary" type="button" on:click={() => (tab = 'audit')}>{t('admin.audit')}</button>
       <button class:active={tab === 'logs'} class="secondary" type="button" on:click={() => (tab = 'logs')}>{t('admin.logs')}</button>
     </div>
@@ -401,6 +499,19 @@
               <option value="deny">{t('admin.deny')}</option>
             </select>
           </label>
+          <label>
+            <span>{t('admin.blockResponse')}</span>
+            <select bind:value={accessSettings.block_response_mode}>
+              <option value="404">404</option>
+              <option value="403">403</option>
+              <option value="301">301</option>
+            </select>
+          </label>
+          <label>
+            <span>{t('admin.redirectUrl')}</span>
+            <input bind:value={accessSettings.block_redirect_url} required={accessSettings.block_response_mode === '301'} placeholder="https://example.com/" />
+          </label>
+          <label class="checkbox-row"><input bind:checked={accessSettings.access_log_enabled} type="checkbox" /> {t('admin.accessLogEnabled')}</label>
           <button type="button" on:click={saveSettings}>{t('admin.save')}</button>
         </div>
       </div>
@@ -434,6 +545,75 @@
                 <td>
                   <button class="secondary compact" type="button" on:click={() => saveDomain(item)}>{t('admin.save')}</button>
                   <button class="secondary compact danger" type="button" on:click={() => removeDomain(item)}>{t('images.delete')}</button>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {:else if tab === 'blockRules'}
+      <div class="tool-panel">
+        <div class="section-heading"><h2>{t('admin.addBlockRule')}</h2></div>
+        <div class="admin-grid">
+          <select bind:value={newRule.type}>
+            {#each ruleTypes as type}<option value={type}>{type}</option>{/each}
+          </select>
+          <input bind:value={newRule.value} placeholder={t('admin.ruleValue')} />
+          <input bind:value={newRule.organization} placeholder={t('admin.organization')} />
+          <input bind:value={newRule.description} placeholder={t('admin.description')} />
+          <label class="checkbox-row"><input bind:checked={newRule.enabled} type="checkbox" /> {t('admin.enabled')}</label>
+          <button type="button" on:click={addBlockRule}>{t('admin.create')}</button>
+        </div>
+      </div>
+      <div class="tool-panel">
+        <div class="section-heading">
+          <h2>{t('admin.blockRules')}</h2>
+          <button class="secondary" type="button" on:click={refreshBlockRules}>{t('images.refresh')}</button>
+        </div>
+        <div class="admin-grid">
+          <select bind:value={blockFilters.type}>
+            <option value="">{t('admin.anyType')}</option>
+            {#each ruleTypes as type}<option value={type}>{type}</option>{/each}
+          </select>
+          <input bind:value={blockFilters.organization} placeholder={t('admin.organization')} />
+          <select bind:value={blockFilters.enabled}>
+            <option value="">{t('admin.anyStatus')}</option>
+            <option value="true">{t('admin.enabled')}</option>
+            <option value="false">{t('admin.disabled')}</option>
+          </select>
+          <select bind:value={blockFilters.source}>
+            {#each ruleSources as source}<option value={source}>{source || t('admin.anySource')}</option>{/each}
+          </select>
+          <button type="button" on:click={refreshBlockRules}>{t('admin.apply')}</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>{t('admin.type')}</th>
+              <th>{t('admin.ruleValue')}</th>
+              <th>{t('admin.organization')}</th>
+              <th>{t('admin.description')}</th>
+              <th>{t('admin.source')}</th>
+              <th>{t('admin.enabled')}</th>
+              <th>{t('admin.actions')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each blockRules as item}
+              <tr>
+                <td>
+                  <select bind:value={item.type}>
+                    {#each ruleTypes as type}<option value={type}>{type}</option>{/each}
+                  </select>
+                </td>
+                <td><input bind:value={item.value} /></td>
+                <td><input bind:value={item.organization} /></td>
+                <td><input bind:value={item.description} /></td>
+                <td>{item.source}</td>
+                <td><input bind:checked={item.enabled} type="checkbox" /></td>
+                <td>
+                  <button class="secondary compact" type="button" on:click={() => saveBlockRule(item)}>{t('admin.save')}</button>
+                  <button class="secondary compact danger" type="button" on:click={() => removeBlockRule(item)}>{t('images.delete')}</button>
                 </td>
               </tr>
             {/each}
@@ -476,8 +656,43 @@
       </div>
     {:else}
       <div class="tool-panel">
-        <h2>{t('admin.logs')}</h2>
-        <p class="muted">{t('admin.logsPlaceholder')}</p>
+        <div class="section-heading">
+          <h2>{t('admin.logs')}</h2>
+          <button class="secondary" type="button" on:click={() => refreshLogs(Number(logFilters.offset) || 0)}>{t('images.refresh')}</button>
+        </div>
+        <div class="admin-grid">
+          <select bind:value={logFilters.type}>
+            {#each logTypes as type}<option value={type}>{type}</option>{/each}
+          </select>
+          <input bind:value={logFilters.date} type="date" />
+          <input bind:value={logFilters.limit} min="1" max="500" type="number" placeholder={t('admin.limit')} />
+          <button type="button" on:click={() => refreshLogs(0)}>{t('admin.apply')}</button>
+        </div>
+        {#if !logExists}
+          <p class="muted">{t('admin.logMissing')}</p>
+        {:else}
+          <table>
+            <thead>
+              <tr>
+                <th>{t('admin.line')}</th>
+                <th>{t('admin.entry')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each logEntries as item}
+                <tr>
+                  <td>{item.line}</td>
+                  <td><code>{logPreview(item)}</code></td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+          <div class="pager">
+            <button class="secondary compact" disabled={(Number(logFilters.offset) || 0) === 0} type="button" on:click={() => changeLogPage('prev')}>{t('admin.previous')}</button>
+            <span>{t('admin.offset')}: {Number(logFilters.offset) || 0}</span>
+            <button class="secondary compact" disabled={logEntries.length === 0} type="button" on:click={() => changeLogPage('next')}>{t('admin.next')}</button>
+          </div>
+        {/if}
       </div>
     {/if}
   </section>

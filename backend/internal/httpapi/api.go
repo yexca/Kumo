@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 
 	"image-host/backend/internal/accesscontrol"
 	"image-host/backend/internal/auth"
+	"image-host/backend/internal/blocklist"
 	"image-host/backend/internal/config"
 	"image-host/backend/internal/images"
 	"image-host/backend/internal/logging"
@@ -39,10 +41,11 @@ type API struct {
 	images   *images.Service
 	settings *settings.Service
 	limiter  *ratelimit.Limiter
+	blocker  *blocklist.Matcher
 }
 
 func New(deps Dependencies) *API {
-	return &API{
+	api := &API{
 		db:       deps.DB,
 		cfg:      deps.Config,
 		logger:   deps.Logger,
@@ -50,7 +53,12 @@ func New(deps Dependencies) *API {
 		images:   images.NewService(deps.DB, deps.Config, storage.NewLocalFS(deps.Config.UploadPath)),
 		settings: settings.NewService(deps.DB, deps.Config),
 		limiter:  ratelimit.New(),
+		blocker:  blocklist.NewMatcher(deps.DB),
 	}
+	if err := api.blocker.Refresh(context.Background()); err != nil {
+		api.logger.App().Printf("blocklist refresh failed: %v", err)
+	}
+	return api
 }
 
 func (a *API) Handler() http.Handler {
@@ -80,6 +88,11 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/admin/allowed-domains", a.adminCreateAllowedDomain)
 	mux.HandleFunc("PATCH /api/v1/admin/allowed-domains/{id}", a.adminUpdateAllowedDomain)
 	mux.HandleFunc("DELETE /api/v1/admin/allowed-domains/{id}", a.adminDeleteAllowedDomain)
+	mux.HandleFunc("GET /api/v1/admin/block-rules", a.adminListBlockRules)
+	mux.HandleFunc("POST /api/v1/admin/block-rules", a.adminCreateBlockRule)
+	mux.HandleFunc("PATCH /api/v1/admin/block-rules/{id}", a.adminUpdateBlockRule)
+	mux.HandleFunc("DELETE /api/v1/admin/block-rules/{id}", a.adminDeleteBlockRule)
+	mux.HandleFunc("GET /api/v1/admin/logs", a.adminLogs)
 	mux.HandleFunc("GET /api/v1/admin/audit-logs", a.adminAuditLogs)
 	mux.HandleFunc("GET /i/{id}", a.serveImage)
 	mux.HandleFunc("HEAD /i/{id}", a.serveImage)
@@ -257,8 +270,7 @@ func (a *API) deleteImage(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) serveImage(w http.ResponseWriter, r *http.Request) {
 	imageID := r.PathValue("id")
-	if a.requestBlocked(r) {
-		http.NotFound(w, r)
+	if a.writeBlockedResponse(w, r) {
 		return
 	}
 
@@ -317,14 +329,88 @@ func (a *API) serveImage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	if r.Method == http.MethodHead {
 		w.WriteHeader(http.StatusOK)
+		a.writeAccessLog(r, imageID, accessSettings)
 		return
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, served.Reader)
+	a.writeAccessLog(r, imageID, accessSettings)
 }
 
-func (a *API) requestBlocked(r *http.Request) bool {
-	return false
+func (a *API) writeBlockedResponse(w http.ResponseWriter, r *http.Request) bool {
+	match, ok := a.blocker.Match(blocklist.Request{
+		SourceIP:  auth.ClientIP(r),
+		Host:      r.Host,
+		Referer:   r.Header.Get("Referer"),
+		UserAgent: r.UserAgent(),
+		Path:      r.URL.Path,
+		Method:    r.Method,
+	})
+	if !ok {
+		return false
+	}
+	accessSettings, err := a.settings.Access(r.Context())
+	if err != nil {
+		a.logger.App().Printf("settings read failed request_id=%s err=%v", middleware.RequestIDFromContext(r.Context()), err)
+		accessSettings.BlockResponseMode = "404"
+	}
+	behavior := accessSettings.BlockResponseMode
+	status := http.StatusNotFound
+	if behavior == "403" {
+		status = http.StatusForbidden
+	} else if behavior == "301" {
+		if accessSettings.BlockRedirectURL != "" {
+			a.writeBlockedLog(r, match, behavior)
+			http.Redirect(w, r, accessSettings.BlockRedirectURL, http.StatusMovedPermanently)
+			return true
+		}
+		a.logger.App().Printf("block_response_mode=301 without block_redirect_url; falling back to 404 request_id=%s", middleware.RequestIDFromContext(r.Context()))
+		behavior = "404"
+	}
+	a.writeBlockedLog(r, match, behavior)
+	if status == http.StatusForbidden {
+		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+	} else {
+		http.NotFound(w, r)
+	}
+	return true
+}
+
+func (a *API) writeBlockedLog(r *http.Request, match blocklist.Match, behavior string) {
+	err := a.logger.JSONL("blocked", map[string]any{
+		"timestamp":          time.Now().UTC().Format(time.RFC3339Nano),
+		"source_ip":          auth.ClientIP(r),
+		"method":             r.Method,
+		"path":               r.URL.Path,
+		"user_agent":         r.UserAgent(),
+		"referer":            r.Header.Get("Referer"),
+		"matched_rule_id":    match.Rule.ID,
+		"matched_rule_type":  match.Rule.Type,
+		"matched_rule_value": match.Rule.Value,
+		"response_behavior":  behavior,
+	})
+	if err != nil {
+		a.logger.App().Printf("blocked log write failed request_id=%s err=%v", middleware.RequestIDFromContext(r.Context()), err)
+	}
+}
+
+func (a *API) writeAccessLog(r *http.Request, imageID string, accessSettings settings.AccessSettings) {
+	if !accessSettings.AccessLogEnabled {
+		return
+	}
+	err := a.logger.JSONL("access", map[string]any{
+		"timestamp":  time.Now().UTC().Format(time.RFC3339Nano),
+		"source_ip":  auth.ClientIP(r),
+		"method":     r.Method,
+		"path":       r.URL.Path,
+		"image_id":   imageID,
+		"user_agent": r.UserAgent(),
+		"referer":    r.Header.Get("Referer"),
+		"status":     http.StatusOK,
+	})
+	if err != nil {
+		a.logger.App().Printf("access log write failed request_id=%s err=%v", middleware.RequestIDFromContext(r.Context()), err)
+	}
 }
 
 func (a *API) canServePrivateImage(r *http.Request, user *auth.User, meta images.ServeMetadata) bool {
@@ -433,11 +519,24 @@ func (a *API) userByUsername(username string) (auth.User, string, error) {
 }
 
 func (a *API) audit(r *http.Request, actor *string, action, targetType, targetID, metadata string) {
+	timestamp := time.Now().UTC().Format(time.RFC3339Nano)
+	actorIP := auth.ClientIP(r)
 	_, err := a.db.Exec(`INSERT INTO audit_logs(id, timestamp, actor_user_id, actor_ip, action, target_type, target_id, metadata_json)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-		uuid.NewString(), time.Now().UTC().Format(time.RFC3339Nano), actor, auth.ClientIP(r), action, targetType, targetID, metadata)
+		uuid.NewString(), timestamp, actor, actorIP, action, targetType, targetID, metadata)
 	if err != nil {
 		a.logger.App().Printf("audit write failed request_id=%s err=%v", middleware.RequestIDFromContext(r.Context()), err)
+	}
+	if err := a.logger.JSONL("audit", map[string]any{
+		"timestamp":     timestamp,
+		"actor_user_id": actor,
+		"actor_ip":      actorIP,
+		"action":        action,
+		"target_type":   targetType,
+		"target_id":     targetID,
+		"metadata_json": metadata,
+	}); err != nil {
+		a.logger.App().Printf("audit log file write failed request_id=%s err=%v", middleware.RequestIDFromContext(r.Context()), err)
 	}
 }
 

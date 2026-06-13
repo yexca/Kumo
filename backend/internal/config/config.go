@@ -20,6 +20,8 @@ type Config struct {
 	LogPath                string
 	ConfigPath             string
 	MigrationsPath         string
+	BlockRulesSeedPath     string
+	BlockRulesConfigPath   string
 	MaxUploadBytes         int64
 	MaxBatchFiles          int
 	DefaultAccessMode      string
@@ -67,18 +69,20 @@ func Load() (Config, error) {
 
 func Defaults() Config {
 	return Config{
-		HTTPAddr:            ":8080",
-		PublicBaseURL:       "http://localhost:7651",
-		DBPath:              "/app/data/app.db",
-		UploadPath:          "/app/uploads",
-		LogPath:             "/app/logs",
-		ConfigPath:          "/app/config",
-		MigrationsPath:      "migrations",
-		MaxUploadBytes:      20 * 1024 * 1024,
-		MaxBatchFiles:       100,
-		DefaultAccessMode:   "public",
-		RegistrationEnabled: false,
-		DefaultLocale:       "en",
+		HTTPAddr:             ":8080",
+		PublicBaseURL:        "http://localhost:7651",
+		DBPath:               "/app/data/app.db",
+		UploadPath:           "/app/uploads",
+		LogPath:              "/app/logs",
+		ConfigPath:           "/app/config",
+		MigrationsPath:       "migrations",
+		BlockRulesSeedPath:   "seeds/default_block_rules.sql",
+		BlockRulesConfigPath: "config/default_block_rules.yaml",
+		MaxUploadBytes:       20 * 1024 * 1024,
+		MaxBatchFiles:        100,
+		DefaultAccessMode:    "public",
+		RegistrationEnabled:  false,
+		DefaultLocale:        "en",
 	}
 }
 
@@ -90,6 +94,8 @@ func applyEnv(cfg *Config) {
 	setString(&cfg.LogPath, "APP_LOG_PATH")
 	setString(&cfg.ConfigPath, "APP_CONFIG_PATH")
 	setString(&cfg.MigrationsPath, "APP_MIGRATIONS_PATH")
+	setString(&cfg.BlockRulesSeedPath, "APP_BLOCK_RULES_SEED_PATH")
+	setString(&cfg.BlockRulesConfigPath, "APP_BLOCK_RULES_CONFIG_PATH")
 	setInt64(&cfg.MaxUploadBytes, "APP_MAX_UPLOAD_BYTES")
 	setInt(&cfg.MaxBatchFiles, "APP_MAX_BATCH_FILES")
 	setString(&cfg.DefaultAccessMode, "APP_DEFAULT_ACCESS_MODE")
