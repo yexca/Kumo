@@ -32,7 +32,7 @@ export async function loadSession() {
       authenticated: Boolean(data.authenticated),
       user: data.user || null,
       permissions: data.permissions || [],
-      locale: data.user?.locale || detectLocale()
+      locale: data.user?.locale || detectLocale(data.default_locale)
     });
   } catch {
     clearSession();
@@ -46,7 +46,7 @@ export async function login(username, password) {
     authenticated: true,
     user: data.user,
     permissions: data.permissions || [],
-    locale: data.user?.locale || detectLocale()
+    locale: data.user?.locale || detectLocale(data.default_locale)
   });
 }
 
@@ -58,7 +58,9 @@ export async function logout() {
   }
 }
 
-function detectLocale() {
+function detectLocale(defaultLocale = 'en') {
   const language = navigator.language || 'en';
-  return language.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+  if (language.toLowerCase().startsWith('zh')) return 'zh-CN';
+  if (language.toLowerCase().startsWith('en')) return 'en';
+  return defaultLocale === 'zh-CN' ? 'zh-CN' : 'en';
 }

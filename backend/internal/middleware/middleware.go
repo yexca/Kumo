@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"crypto/subtle"
 	"database/sql"
 	"fmt"
 	"net/http"
@@ -56,6 +57,7 @@ func Authenticate(authService *auth.Service) func(http.Handler) http.Handler {
 				user, err := authService.UserForToken(cookie.Value)
 				if err == nil {
 					r = r.WithContext(WithUser(r.Context(), user))
+					r = r.WithContext(WithAuthSource(r.Context(), "cookie"))
 					next.ServeHTTP(w, r)
 					return
 				} else if err != sql.ErrNoRows {
@@ -66,12 +68,41 @@ func Authenticate(authService *auth.Service) func(http.Handler) http.Handler {
 				user, err := authService.UserForBearerToken(token)
 				if err == nil {
 					r = r.WithContext(WithUser(r.Context(), user))
+					r = r.WithContext(WithAuthSource(r.Context(), "bearer"))
 				} else if err != sql.ErrNoRows {
 					fmt.Printf("bearer token validation failed: %v\n", err)
 				}
 			}
 			next.ServeHTTP(w, r)
 		})
+	}
+}
+
+func CSRF(writeError func(http.ResponseWriter, *http.Request, int, string, string)) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !unsafeMethod(r.Method) || AuthSourceFromRequest(r) != "cookie" {
+				next.ServeHTTP(w, r)
+				return
+			}
+			cookie, err := r.Cookie(auth.CSRFCookieName)
+			header := strings.TrimSpace(r.Header.Get(auth.CSRFHeaderName))
+			if err != nil || cookie.Value == "" || header == "" ||
+				subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(header)) != 1 {
+				writeError(w, r, http.StatusForbidden, "forbidden", "CSRF token is missing or invalid.")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+func unsafeMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
 	}
 }
 

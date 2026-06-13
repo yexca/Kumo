@@ -14,8 +14,13 @@ export function onUnauthorized(handler) {
 
 export async function api(path, options = {}) {
   const headers = { ...(options.headers || {}) };
+  const method = (options.method || 'GET').toUpperCase();
   if (options.body && !(options.body instanceof FormData) && !headers['content-type']) {
     headers['content-type'] = 'application/json';
+  }
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && !headers['X-CSRF-Token']) {
+    const csrf = readCookie('image_host_csrf');
+    if (csrf) headers['X-CSRF-Token'] = csrf;
   }
   const response = await fetch(path, {
     credentials: 'include',
@@ -31,6 +36,14 @@ export async function api(path, options = {}) {
     throw new APIError(error.code || 'request_failed', error.message || 'Request failed.', payload.request_id);
   }
   return payload.data;
+}
+
+function readCookie(name) {
+  return document.cookie
+    .split(';')
+    .map((item) => item.trim())
+    .find((item) => item.startsWith(`${name}=`))
+    ?.slice(name.length + 1) || '';
 }
 
 export function login(username, password) {

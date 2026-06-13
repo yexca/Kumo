@@ -58,6 +58,12 @@ func New(deps Dependencies) *API {
 	if err := api.blocker.Refresh(context.Background()); err != nil {
 		api.logger.App().Printf("blocklist refresh failed: %v", err)
 	}
+	if current, err := api.settings.Access(context.Background()); err == nil {
+		api.authSvc.SetPublicBaseURL(current.PublicBaseURL)
+		api.images.SetPublicBaseURL(current.PublicBaseURL)
+	} else {
+		api.logger.App().Printf("settings preload failed: %v", err)
+	}
 	return api
 }
 
@@ -103,6 +109,7 @@ func (a *API) Handler() http.Handler {
 		middleware.Recover(a.logger, a.writeError),
 		middleware.SecurityHeaders,
 		middleware.Authenticate(a.authSvc),
+		middleware.CSRF(a.writeError),
 	)
 }
 
@@ -237,7 +244,12 @@ func (a *API) createSignedURL(w http.ResponseWriter, r *http.Request) {
 		}
 		expires = time.Unix(parsed, 0).UTC()
 	}
-	url, err := a.authSvc.SignedImageURL(imageID, expires)
+	systemSettings, err := a.settings.Access(r.Context())
+	if err != nil {
+		a.writeError(w, r, http.StatusInternalServerError, "database_error", "Database error.")
+		return
+	}
+	url, err := a.authSvc.SignedImageURLForBase(systemSettings.PublicBaseURL, imageID, expires)
 	if err != nil {
 		a.writeError(w, r, http.StatusBadRequest, "invalid_request", err.Error())
 		return
@@ -445,13 +457,18 @@ func (a *API) health(w http.ResponseWriter, r *http.Request) {
 func (a *API) me(w http.ResponseWriter, r *http.Request) {
 	user := middleware.UserFromRequest(r)
 	if user == nil {
-		a.writeJSON(w, r, http.StatusOK, auth.PublicUser(nil))
+		a.writeJSON(w, r, http.StatusOK, map[string]any{
+			"authenticated":  false,
+			"user":           nil,
+			"default_locale": a.cfg.DefaultLocale,
+		})
 		return
 	}
 	a.writeJSON(w, r, http.StatusOK, map[string]any{
-		"authenticated": true,
-		"user":          user,
-		"permissions":   rbac.Permissions(user.Role),
+		"authenticated":  true,
+		"user":           user,
+		"permissions":    rbac.Permissions(user.Role),
+		"default_locale": a.cfg.DefaultLocale,
 	})
 }
 
@@ -486,15 +503,22 @@ func (a *API) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, a.authSvc.Cookie(token, expires))
+	csrfCookie, _, err := a.authSvc.NewCSRFCookie(expires)
+	if err != nil {
+		a.writeError(w, r, http.StatusInternalServerError, "database_error", "Server error.")
+		return
+	}
+	http.SetCookie(w, csrfCookie)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	_, _ = a.db.Exec(`UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?`, now, now, user.ID)
 	a.audit(r, &user.ID, "auth.login_success", "user", user.ID, auth.AuditMetadata(req.Username, true))
 	a.logger.Auth().Printf("login success request_id=%s user_id=%s", middleware.RequestIDFromContext(r.Context()), user.ID)
 
 	a.writeJSON(w, r, http.StatusOK, map[string]any{
-		"authenticated": true,
-		"user":          user,
-		"permissions":   rbac.Permissions(user.Role),
+		"authenticated":  true,
+		"user":           user,
+		"permissions":    rbac.Permissions(user.Role),
+		"default_locale": a.cfg.DefaultLocale,
 	})
 }
 
@@ -504,6 +528,7 @@ func (a *API) logout(w http.ResponseWriter, r *http.Request) {
 		_ = a.authSvc.DeleteSession(cookie.Value)
 	}
 	http.SetCookie(w, a.authSvc.ExpiredCookie())
+	http.SetCookie(w, a.authSvc.ExpiredCSRFCookie())
 	if user := middleware.UserFromRequest(r); user != nil {
 		a.audit(r, &user.ID, "auth.logout", "user", user.ID, "{}")
 	}
@@ -608,10 +633,12 @@ func values(form *multipart.Form, key string) []string {
 
 func uploadHTTPStatus(code string) int {
 	switch code {
-	case "missing_file", "invalid_filename", "invalid_relative_path", "invalid_upload_type", "executable_rejected", "svg_disabled", "file_too_large", "too_many_files":
+	case "missing_file", "invalid_filename", "invalid_relative_path", "invalid_upload_type", "executable_rejected", "svg_disabled", "svg_sanitization_failed", "file_too_large", "too_many_files":
 		return http.StatusBadRequest
 	case "forbidden":
 		return http.StatusForbidden
+	case "storage_write_failed":
+		return http.StatusInternalServerError
 	default:
 		return http.StatusInternalServerError
 	}
@@ -627,6 +654,7 @@ func (a *API) writeJSON(w http.ResponseWriter, r *http.Request, status int, data
 }
 
 func (a *API) writeError(w http.ResponseWriter, r *http.Request, status int, code string, message string) {
+	code, message = publicError(code, message)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -636,4 +664,15 @@ func (a *API) writeError(w http.ResponseWriter, r *http.Request, status int, cod
 		},
 		"request_id": middleware.RequestIDFromContext(r.Context()),
 	})
+}
+
+func publicError(code string, message string) (string, string) {
+	switch code {
+	case "internal_error":
+		return "database_error", "Server error."
+	case "upload_failed":
+		return "storage_write_failed", "File could not be stored."
+	default:
+		return code, message
+	}
 }

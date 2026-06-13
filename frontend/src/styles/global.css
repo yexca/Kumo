@@ -179,6 +179,19 @@ select:focus {
   font-weight: 700;
 }
 
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  border: 1px solid #cbd5cf;
+  border-radius: 999px;
+  padding: 0 10px;
+  background: #ffffff;
+  color: #5f6b66;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
 .shell {
   min-height: 100vh;
   display: grid;
@@ -314,6 +327,10 @@ select:focus {
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
   align-items: end;
+}
+
+.disabled-grid {
+  opacity: 0.72;
 }
 
 .secret-box {

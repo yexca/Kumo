@@ -63,7 +63,9 @@ function serve(req, res) {
   res.writeHead(200, {
     'content-type': types[extname(filePath)] || 'application/octet-stream',
     'x-content-type-options': 'nosniff',
-    'referrer-policy': 'same-origin'
+    'referrer-policy': 'same-origin',
+    'x-frame-options': 'DENY',
+    'content-security-policy': "default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
   });
   createReadStream(filePath).pipe(res);
 }

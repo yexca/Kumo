@@ -76,7 +76,7 @@ func ValidateTempFile(path, originalFilename string, svgEnabled bool) (validatio
 		if !svgEnabled {
 			return validationResult{}, uploadError("svg_disabled", "SVG upload is disabled.")
 		}
-		return validationResult{}, uploadError("invalid_upload_type", "SVG sanitization is not available yet.")
+		return validationResult{}, uploadError("svg_sanitization_failed", "SVG sanitization is not available.")
 	}
 
 	mimeType, normalizedExt := detectImage(header)

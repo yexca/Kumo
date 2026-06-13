@@ -100,6 +100,12 @@ func NewService(db *sql.DB, cfg config.Config, backend storage.Backend) *Service
 	return &Service{db: db, cfg: cfg, storage: backend}
 }
 
+func (s *Service) SetPublicBaseURL(publicBaseURL string) {
+	if strings.TrimSpace(publicBaseURL) != "" {
+		s.cfg.PublicBaseURL = strings.TrimSpace(publicBaseURL)
+	}
+}
+
 func (s *Service) Upload(ctx context.Context, userID string, fileHeader *multipart.FileHeader, relativePath string) (UploadResult, error) {
 	cleanRelative, err := sanitizeRelativePath(relativePath)
 	if err != nil {
@@ -406,7 +412,7 @@ func PublicUploadError(err error) (string, string) {
 	if errors.As(err, &uploadErr) {
 		return uploadErr.Code, uploadErr.Message
 	}
-	return "upload_failed", "Upload failed."
+	return "storage_write_failed", "File could not be stored."
 }
 
 func scanImages(rows *sql.Rows, publicBaseURL string) ([]Image, error) {

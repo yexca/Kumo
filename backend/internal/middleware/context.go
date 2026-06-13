@@ -10,8 +10,9 @@ import (
 type contextKey string
 
 const (
-	requestIDKey contextKey = "request_id"
-	userKey      contextKey = "user"
+	requestIDKey  contextKey = "request_id"
+	userKey       contextKey = "user"
+	authSourceKey contextKey = "auth_source"
 )
 
 func RequestIDFromContext(ctx context.Context) string {
@@ -34,4 +35,15 @@ func UserFromRequest(r *http.Request) *auth.User {
 
 func WithUser(ctx context.Context, user *auth.User) context.Context {
 	return context.WithValue(ctx, userKey, user)
+}
+
+func AuthSourceFromRequest(r *http.Request) string {
+	if source, ok := r.Context().Value(authSourceKey).(string); ok {
+		return source
+	}
+	return ""
+}
+
+func WithAuthSource(ctx context.Context, source string) context.Context {
+	return context.WithValue(ctx, authSourceKey, source)
 }

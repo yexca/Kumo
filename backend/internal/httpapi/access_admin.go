@@ -36,22 +36,33 @@ func (a *API) adminPatchSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		GlobalAccessMode          *string `json:"global_access_mode"`
-		AnonymousRateLimit        *int    `json:"anonymous_rate_limit"`
-		AnonymousRateWindow       *int    `json:"anonymous_rate_window"`
-		RateLimitExceededBehavior *string `json:"rate_limit_exceeded_behavior"`
-		NoRefererBehavior         *string `json:"no_referer_behavior"`
-		BlockResponseMode         *string `json:"block_response_mode"`
-		BlockRedirectURL          *string `json:"block_redirect_url"`
-		AccessLogEnabled          *bool   `json:"access_log_enabled"`
+		PublicBaseURL             *string                           `json:"public_base_url"`
+		GlobalAccessMode          *string                           `json:"global_access_mode"`
+		RegistrationEnabled       *bool                             `json:"registration_enabled"`
+		AnonymousRateLimit        *int                              `json:"anonymous_rate_limit"`
+		AnonymousRateWindow       *int                              `json:"anonymous_rate_window"`
+		RateLimitExceededBehavior *string                           `json:"rate_limit_exceeded_behavior"`
+		NoRefererBehavior         *string                           `json:"no_referer_behavior"`
+		BlockResponseMode         *string                           `json:"block_response_mode"`
+		BlockRedirectURL          *string                           `json:"block_redirect_url"`
+		ImageProcessing           *settings.ImageProcessingSettings `json:"image_processing"`
+		SVGUploadPolicy           *string                           `json:"svg_upload_policy"`
+		AccessLogEnabled          *bool                             `json:"access_log_enabled"`
+		DefaultLocale             *string                           `json:"default_locale"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		a.writeError(w, r, http.StatusBadRequest, "invalid_request", "Invalid request body.")
 		return
 	}
 	next := current
+	if req.PublicBaseURL != nil {
+		next.PublicBaseURL = strings.TrimSpace(*req.PublicBaseURL)
+	}
 	if req.GlobalAccessMode != nil {
 		next.GlobalAccessMode = strings.TrimSpace(*req.GlobalAccessMode)
+	}
+	if req.RegistrationEnabled != nil {
+		next.RegistrationEnabled = *req.RegistrationEnabled
 	}
 	if req.AnonymousRateLimit != nil {
 		next.AnonymousRateLimit = *req.AnonymousRateLimit
@@ -71,12 +82,23 @@ func (a *API) adminPatchSettings(w http.ResponseWriter, r *http.Request) {
 	if req.BlockRedirectURL != nil {
 		next.BlockRedirectURL = strings.TrimSpace(*req.BlockRedirectURL)
 	}
+	if req.ImageProcessing != nil {
+		next.ImageProcessing = *req.ImageProcessing
+	}
+	if req.SVGUploadPolicy != nil {
+		next.SVGUploadPolicy = strings.TrimSpace(*req.SVGUploadPolicy)
+	}
 	if req.AccessLogEnabled != nil {
 		next.AccessLogEnabled = *req.AccessLogEnabled
 	}
+	if req.DefaultLocale != nil {
+		next.DefaultLocale = strings.TrimSpace(*req.DefaultLocale)
+	}
 	next = settings.NormalizeAccessSettings(next)
 	if err := a.settings.SetMany(r.Context(), map[string]any{
+		"public_base_url":              next.PublicBaseURL,
 		"global_access_mode":           next.GlobalAccessMode,
+		"registration_enabled":         next.RegistrationEnabled,
 		"anonymous_rate_limit":         next.AnonymousRateLimit,
 		"anonymous_rate_window":        next.AnonymousRateWindow,
 		"rate_limit_exceeded_behavior": next.RateLimitExceededBehavior,
@@ -84,12 +106,18 @@ func (a *API) adminPatchSettings(w http.ResponseWriter, r *http.Request) {
 		"allow_no_referer":             next.NoRefererBehavior != "deny",
 		"block_response_mode":          next.BlockResponseMode,
 		"block_redirect_url":           next.BlockRedirectURL,
+		"image_processing":             next.ImageProcessing,
+		"svg_upload_policy":            next.SVGUploadPolicy,
+		"svg_upload_enabled":           false,
 		"access_log_enabled":           next.AccessLogEnabled,
 		"access_logging_enabled":       next.AccessLogEnabled,
+		"default_locale":               next.DefaultLocale,
 	}, &actor.ID); err != nil {
 		a.writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.")
 		return
 	}
+	a.authSvc.SetPublicBaseURL(next.PublicBaseURL)
+	a.images.SetPublicBaseURL(next.PublicBaseURL)
 	a.audit(r, &actor.ID, "settings.update", "settings", "access", settingsAuditMetadata(current, next))
 	a.writeJSON(w, r, http.StatusOK, next)
 }

@@ -28,7 +28,7 @@ func TestAdminCannotModifySuperAdmin(t *testing.T) {
 	cookie := testSession(t, api, adminID)
 
 	req := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/users/"+superID, bytes.NewBufferString(`{"status":"disabled"}`))
-	req.AddCookie(cookie)
+	addSession(req, cookie)
 	rec := httptest.NewRecorder()
 	api.Handler().ServeHTTP(rec, req)
 
@@ -43,7 +43,7 @@ func TestLastSuperAdminCannotBeDemoted(t *testing.T) {
 	cookie := testSession(t, api, superID)
 
 	req := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/users/"+superID, bytes.NewBufferString(`{"role":"admin"}`))
-	req.AddCookie(cookie)
+	addSession(req, cookie)
 	rec := httptest.NewRecorder()
 	api.Handler().ServeHTTP(rec, req)
 
@@ -258,7 +258,7 @@ func TestAdminBlockRuleCRUD(t *testing.T) {
 	cookie := testSession(t, api, adminID)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/admin/block-rules", bytes.NewBufferString(`{"type":"user_agent","value":"BadBot","organization":"Test","enabled":true}`))
-	req.AddCookie(cookie)
+	addSession(req, cookie)
 	rec := httptest.NewRecorder()
 	api.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusCreated {
@@ -272,7 +272,7 @@ func TestAdminBlockRuleCRUD(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodPatch, "/api/v1/admin/block-rules/"+created.Data.ID, bytes.NewBufferString(`{"enabled":false}`))
-	req.AddCookie(cookie)
+	addSession(req, cookie)
 	rec = httptest.NewRecorder()
 	api.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -280,7 +280,7 @@ func TestAdminBlockRuleCRUD(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodGet, "/api/v1/admin/block-rules?enabled=false", nil)
-	req.AddCookie(cookie)
+	addSession(req, cookie)
 	rec = httptest.NewRecorder()
 	api.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), created.Data.ID) {
@@ -288,7 +288,7 @@ func TestAdminBlockRuleCRUD(t *testing.T) {
 	}
 
 	req = httptest.NewRequest(http.MethodDelete, "/api/v1/admin/block-rules/"+created.Data.ID, nil)
-	req.AddCookie(cookie)
+	addSession(req, cookie)
 	rec = httptest.NewRecorder()
 	api.Handler().ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -393,4 +393,11 @@ func testSession(t *testing.T, api *API, userID string) *http.Cookie {
 		t.Fatal(err)
 	}
 	return api.authSvc.Cookie(token, expires)
+}
+
+func addSession(req *http.Request, session *http.Cookie) {
+	const csrf = "test-csrf-token"
+	req.AddCookie(session)
+	req.AddCookie(&http.Cookie{Name: auth.CSRFCookieName, Value: csrf})
+	req.Header.Set(auth.CSRFHeaderName, csrf)
 }

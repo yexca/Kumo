@@ -20,6 +20,8 @@ import (
 )
 
 const SessionCookieName = "image_host_session"
+const CSRFCookieName = "image_host_csrf"
+const CSRFHeaderName = "X-CSRF-Token"
 const APITokenPrefix = "ihp_"
 const MaxSignedURLDuration = 7 * 24 * time.Hour
 
@@ -110,6 +112,10 @@ func (s *Service) HashToken(token string) string {
 }
 
 func (s *Service) SignedImageURL(imageID string, expires time.Time) (string, error) {
+	return s.SignedImageURLForBase(s.publicBaseURL, imageID, expires)
+}
+
+func (s *Service) SignedImageURLForBase(publicBaseURL, imageID string, expires time.Time) (string, error) {
 	if imageID == "" {
 		return "", fmt.Errorf("image id is required")
 	}
@@ -123,7 +129,7 @@ func (s *Service) SignedImageURL(imageID string, expires time.Time) (string, err
 	path := "/i/" + imageID
 	expiresUnix := strconv.FormatInt(expires.Unix(), 10)
 	sig := s.signImagePath(path, expiresUnix)
-	parsed, err := url.Parse(strings.TrimRight(s.publicBaseURL, "/"))
+	parsed, err := url.Parse(strings.TrimRight(publicBaseURL, "/"))
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		parsed = &url.URL{Path: path}
 	} else {
@@ -135,6 +141,12 @@ func (s *Service) SignedImageURL(imageID string, expires time.Time) (string, err
 	parsed.RawQuery = query.Encode()
 	parsed.Fragment = ""
 	return parsed.String(), nil
+}
+
+func (s *Service) SetPublicBaseURL(publicBaseURL string) {
+	if strings.TrimSpace(publicBaseURL) != "" {
+		s.publicBaseURL = strings.TrimSpace(publicBaseURL)
+	}
 }
 
 func (s *Service) VerifySignedImageURL(imageID, expiresRaw, sig string, now time.Time) bool {
@@ -171,12 +183,42 @@ func (s *Service) Cookie(token string, expires time.Time) *http.Cookie {
 	}
 }
 
+func (s *Service) NewCSRFCookie(expires time.Time) (*http.Cookie, string, error) {
+	token, err := randomToken(32)
+	if err != nil {
+		return nil, "", err
+	}
+	return &http.Cookie{
+		Name:     CSRFCookieName,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: false,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   isHTTPS(s.publicBaseURL),
+		Expires:  expires,
+		MaxAge:   int(time.Until(expires).Seconds()),
+	}, token, nil
+}
+
 func (s *Service) ExpiredCookie() *http.Cookie {
 	return &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    "",
 		Path:     "/",
 		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   isHTTPS(s.publicBaseURL),
+		Expires:  time.Unix(0, 0).UTC(),
+		MaxAge:   -1,
+	}
+}
+
+func (s *Service) ExpiredCSRFCookie() *http.Cookie {
+	return &http.Cookie{
+		Name:     CSRFCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: false,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   isHTTPS(s.publicBaseURL),
 		Expires:  time.Unix(0, 0).UTC(),
