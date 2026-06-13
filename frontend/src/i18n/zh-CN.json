@@ -1,0 +1,20 @@
+{
+  "common": {
+    "loading": "正在加载"
+  },
+  "login": {
+    "title": "Image Host",
+    "subtitle": "登录后管理你的图片。",
+    "username": "用户名",
+    "password": "密码",
+    "submit": "登录",
+    "failed": "用户名或密码不正确。"
+  },
+  "images": {
+    "title": "图片",
+    "emptyTitle": "上传流程将在第二阶段接入。",
+    "emptyBody": "认证、会话和应用基础壳已经就绪。",
+    "role": "角色",
+    "logout": "退出"
+  }
+}

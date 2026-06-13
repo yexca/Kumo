@@ -1,0 +1,20 @@
+{
+  "common": {
+    "loading": "Loading"
+  },
+  "login": {
+    "title": "Image Host",
+    "subtitle": "Sign in to manage your images.",
+    "username": "Username",
+    "password": "Password",
+    "submit": "Sign in",
+    "failed": "Invalid username or password."
+  },
+  "images": {
+    "title": "Images",
+    "emptyTitle": "Upload workflow arrives in phase two.",
+    "emptyBody": "Authentication, sessions, and the application shell are ready.",
+    "role": "Role",
+    "logout": "Sign out"
+  }
+}

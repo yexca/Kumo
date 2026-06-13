@@ -1,0 +1,7 @@
+.git
+dev_documents
+**/node_modules
+**/dist
+**/.svelte-kit
+**/*.log
+tmp

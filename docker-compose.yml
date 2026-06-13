@@ -1,0 +1,43 @@
+services:
+  backend:
+    build:
+      context: ./backend
+    environment:
+      APP_HTTP_ADDR: :8080
+      APP_PUBLIC_BASE_URL: ${APP_PUBLIC_BASE_URL:-http://localhost:7651}
+      APP_DB_PATH: /app/data/app.db
+      APP_UPLOAD_PATH: /app/uploads
+      APP_LOG_PATH: /app/logs
+      APP_CONFIG_PATH: /app/config
+      APP_MIGRATIONS_PATH: /app/migrations
+      APP_INITIAL_ADMIN_USERNAME: ${APP_INITIAL_ADMIN_USERNAME:-admin}
+      APP_INITIAL_ADMIN_PASSWORD: ${APP_INITIAL_ADMIN_PASSWORD:-change-me}
+      APP_INITIAL_ADMIN_EMAIL: ${APP_INITIAL_ADMIN_EMAIL:-}
+      APP_SIGNING_SECRET: ${APP_SIGNING_SECRET:-change-me-random-secret}
+      APP_DEFAULT_ACCESS_MODE: ${APP_DEFAULT_ACCESS_MODE:-public}
+      APP_REGISTRATION_ENABLED: ${APP_REGISTRATION_ENABLED:-false}
+      APP_DEFAULT_LOCALE: ${APP_DEFAULT_LOCALE:-en}
+    volumes:
+      - app_data:/app/data
+      - app_uploads:/app/uploads
+      - app_logs:/app/logs
+      - app_config:/app/config
+    expose:
+      - "8080"
+
+  frontend:
+    build:
+      context: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8080
+      FRONTEND_PORT: 7651
+    ports:
+      - "7651:7651"
+    depends_on:
+      - backend
+
+volumes:
+  app_data:
+  app_uploads:
+  app_logs:
+  app_config:
