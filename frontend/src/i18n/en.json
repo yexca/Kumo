@@ -12,9 +12,38 @@
   },
   "images": {
     "title": "Images",
-    "emptyTitle": "Upload workflow arrives in phase two.",
-    "emptyBody": "Authentication, sessions, and the application shell are ready.",
+    "library": "Library",
+    "emptyLibrary": "No images yet.",
     "role": "Role",
-    "logout": "Sign out"
+    "logout": "Sign out",
+    "refresh": "Refresh",
+    "copy": "Copy URL",
+    "open": "Open"
+  },
+  "upload": {
+    "title": "Upload",
+    "pickFiles": "Files",
+    "pickFolder": "Folder",
+    "dropTitle": "Drop images",
+    "dropMeta": "JPEG, PNG, GIF, WebP, AVIF",
+    "readonlyTitle": "Read-only account",
+    "readonlyMeta": "Upload permission is required",
+    "selected": "selected",
+    "selectedFiles": "Selected files",
+    "submit": "Upload",
+    "uploading": "Uploading",
+    "results": "Results",
+    "errors": {
+      "missingFile": "No file was provided.",
+      "invalidFilename": "The filename is not safe.",
+      "invalidRelativePath": "The folder path is not safe.",
+      "invalidUploadType": "This image type is not supported.",
+      "executableRejected": "Executable files are not allowed.",
+      "svgDisabled": "SVG upload is disabled.",
+      "fileTooLarge": "The file is too large.",
+      "tooManyFiles": "Too many files were selected.",
+      "forbidden": "This account cannot upload images.",
+      "failed": "Upload failed."
+    }
   }
 }

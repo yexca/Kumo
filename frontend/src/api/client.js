@@ -13,12 +13,13 @@ export function onUnauthorized(handler) {
 }
 
 export async function api(path, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (options.body && !(options.body instanceof FormData) && !headers['content-type']) {
+    headers['content-type'] = 'application/json';
+  }
   const response = await fetch(path, {
     credentials: 'include',
-    headers: {
-      'content-type': 'application/json',
-      ...(options.headers || {})
-    },
+    headers,
     ...options
   });
   const payload = await response.json().catch(() => ({}));
@@ -45,4 +46,32 @@ export function logoutRequest() {
 
 export function me() {
   return api('/api/v1/me');
+}
+
+export function uploadImage(file, relativePath = '') {
+  const form = new FormData();
+  form.append('file', file, file.name);
+  if (relativePath) {
+    form.append('relative_path', relativePath);
+  }
+  return api('/api/v1/upload', {
+    method: 'POST',
+    body: form
+  });
+}
+
+export function uploadBatch(files) {
+  const form = new FormData();
+  for (const item of files) {
+    form.append('files', item.file, item.file.name);
+    form.append('relative_path', item.relativePath || '');
+  }
+  return api('/api/v1/upload/batch', {
+    method: 'POST',
+    body: form
+  });
+}
+
+export function listImages() {
+  return api('/api/v1/images');
 }

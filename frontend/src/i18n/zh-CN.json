@@ -12,9 +12,38 @@
   },
   "images": {
     "title": "图片",
-    "emptyTitle": "上传流程将在第二阶段接入。",
-    "emptyBody": "认证、会话和应用基础壳已经就绪。",
+    "library": "图库",
+    "emptyLibrary": "还没有图片。",
     "role": "角色",
-    "logout": "退出"
+    "logout": "退出",
+    "refresh": "刷新",
+    "copy": "复制链接",
+    "open": "打开"
+  },
+  "upload": {
+    "title": "上传",
+    "pickFiles": "文件",
+    "pickFolder": "文件夹",
+    "dropTitle": "拖入图片",
+    "dropMeta": "JPEG、PNG、GIF、WebP、AVIF",
+    "readonlyTitle": "只读账号",
+    "readonlyMeta": "需要上传权限",
+    "selected": "个已选",
+    "selectedFiles": "已选文件",
+    "submit": "上传",
+    "uploading": "上传中",
+    "results": "结果",
+    "errors": {
+      "missingFile": "没有提供文件。",
+      "invalidFilename": "文件名不安全。",
+      "invalidRelativePath": "文件夹路径不安全。",
+      "invalidUploadType": "不支持这种图片类型。",
+      "executableRejected": "不能上传可执行文件。",
+      "svgDisabled": "SVG 上传已禁用。",
+      "fileTooLarge": "文件太大。",
+      "tooManyFiles": "选择的文件太多。",
+      "forbidden": "这个账号不能上传图片。",
+      "failed": "上传失败。"
+    }
   }
 }

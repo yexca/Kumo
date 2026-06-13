@@ -18,6 +18,8 @@ type Config struct {
 	LogPath              string
 	ConfigPath           string
 	MigrationsPath       string
+	MaxUploadBytes       int64
+	MaxBatchFiles        int
 	DefaultAccessMode    string
 	RegistrationEnabled  bool
 	DefaultLocale        string
@@ -64,6 +66,8 @@ func Defaults() Config {
 		LogPath:             "/app/logs",
 		ConfigPath:          "/app/config",
 		MigrationsPath:      "migrations",
+		MaxUploadBytes:      20 * 1024 * 1024,
+		MaxBatchFiles:       100,
 		DefaultAccessMode:   "public",
 		RegistrationEnabled: false,
 		DefaultLocale:       "en",
@@ -78,6 +82,8 @@ func applyEnv(cfg *Config) {
 	setString(&cfg.LogPath, "APP_LOG_PATH")
 	setString(&cfg.ConfigPath, "APP_CONFIG_PATH")
 	setString(&cfg.MigrationsPath, "APP_MIGRATIONS_PATH")
+	setInt64(&cfg.MaxUploadBytes, "APP_MAX_UPLOAD_BYTES")
+	setInt(&cfg.MaxBatchFiles, "APP_MAX_BATCH_FILES")
 	setString(&cfg.DefaultAccessMode, "APP_DEFAULT_ACCESS_MODE")
 	setBool(&cfg.RegistrationEnabled, "APP_REGISTRATION_ENABLED")
 	setString(&cfg.DefaultLocale, "APP_DEFAULT_LOCALE")
@@ -131,6 +137,14 @@ func applyKeyValue(cfg *Config, key, value string) {
 		cfg.LogPath = value
 	case "default_access_mode":
 		cfg.DefaultAccessMode = value
+	case "max_upload_bytes":
+		if parsed, err := strconv.ParseInt(value, 10, 64); err == nil {
+			cfg.MaxUploadBytes = parsed
+		}
+	case "max_batch_files":
+		if parsed, err := strconv.Atoi(value); err == nil {
+			cfg.MaxBatchFiles = parsed
+		}
 	case "registration_enabled":
 		if parsed, err := strconv.ParseBool(value); err == nil {
 			cfg.RegistrationEnabled = parsed
@@ -149,6 +163,22 @@ func setString(target *string, key string) {
 func setBool(target *bool, key string) {
 	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
 		if parsed, err := strconv.ParseBool(value); err == nil {
+			*target = parsed
+		}
+	}
+}
+
+func setInt64(target *int64, key string) {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		if parsed, err := strconv.ParseInt(value, 10, 64); err == nil {
+			*target = parsed
+		}
+	}
+}
+
+func setInt(target *int, key string) {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		if parsed, err := strconv.Atoi(value); err == nil {
 			*target = parsed
 		}
 	}

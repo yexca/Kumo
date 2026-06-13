@@ -8,6 +8,7 @@ Recommended toolchain:
 - Backend build image: `golang:1.24-alpine`
 - Frontend build/runtime image: `node:24-alpine`
 - SQLite driver: `modernc.org/sqlite`
+- Upload size defaults: `APP_MAX_UPLOAD_BYTES=20971520`, `APP_MAX_BATCH_FILES=100`
 
 Local first-run flow:
 

@@ -3,16 +3,23 @@ package httpapi
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"io"
+	"mime/multipart"
 	"net/http"
+	"sort"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 
 	"image-host/backend/internal/auth"
 	"image-host/backend/internal/config"
+	"image-host/backend/internal/images"
 	"image-host/backend/internal/logging"
 	"image-host/backend/internal/middleware"
 	"image-host/backend/internal/rbac"
+	"image-host/backend/internal/storage"
 )
 
 type Dependencies struct {
@@ -26,6 +33,7 @@ type API struct {
 	cfg     config.Config
 	logger  *logging.Logger
 	authSvc *auth.Service
+	images  *images.Service
 }
 
 func New(deps Dependencies) *API {
@@ -34,6 +42,7 @@ func New(deps Dependencies) *API {
 		cfg:     deps.Config,
 		logger:  deps.Logger,
 		authSvc: auth.NewService(deps.DB, deps.Config.PublicBaseURL, deps.Config.SigningSecret),
+		images:  images.NewService(deps.DB, deps.Config, storage.NewLocalFS(deps.Config.UploadPath)),
 	}
 }
 
@@ -43,6 +52,12 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/login", a.login)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.logout)
 	mux.HandleFunc("GET /api/v1/me", a.me)
+	mux.HandleFunc("POST /api/v1/upload", a.upload)
+	mux.HandleFunc("POST /api/v1/upload/batch", a.uploadBatch)
+	mux.HandleFunc("GET /api/v1/images", a.listImages)
+	mux.HandleFunc("GET /api/v1/images/{id}", a.getImage)
+	mux.HandleFunc("GET /i/{id}", a.serveImage)
+	mux.HandleFunc("HEAD /i/{id}", a.serveImage)
 
 	return middleware.Chain(
 		mux,
@@ -51,6 +66,141 @@ func (a *API) Handler() http.Handler {
 		middleware.SecurityHeaders,
 		middleware.Authenticate(a.authSvc),
 	)
+}
+
+func (a *API) upload(w http.ResponseWriter, r *http.Request) {
+	user, ok := a.requirePermission(w, r, "upload")
+	if !ok {
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, a.cfg.MaxUploadBytes+1024*1024)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		a.writeError(w, r, http.StatusBadRequest, "invalid_request", "Invalid multipart upload.")
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	fileHeader, err := singleFile(r.MultipartForm)
+	if err != nil {
+		code, message := images.PublicUploadError(err)
+		a.writeError(w, r, http.StatusBadRequest, code, message)
+		return
+	}
+	result, err := a.images.Upload(r.Context(), user.ID, fileHeader, firstValue(r.MultipartForm, "relative_path"))
+	if err != nil {
+		code, message := images.PublicUploadError(err)
+		a.logger.App().Printf("upload failed request_id=%s user_id=%s code=%s err=%v", middleware.RequestIDFromContext(r.Context()), user.ID, code, err)
+		a.writeError(w, r, uploadHTTPStatus(code), code, message)
+		return
+	}
+	a.audit(r, &user.ID, "image.upload_success", "image", result.ImageID, "{}")
+	a.writeJSON(w, r, http.StatusOK, result)
+}
+
+func (a *API) uploadBatch(w http.ResponseWriter, r *http.Request) {
+	user, ok := a.requirePermission(w, r, "upload")
+	if !ok {
+		return
+	}
+	maxBody := a.cfg.MaxUploadBytes*int64(max(a.cfg.MaxBatchFiles, 1)) + 1024*1024
+	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	if err := r.ParseMultipartForm(16 << 20); err != nil {
+		a.writeError(w, r, http.StatusBadRequest, "invalid_request", "Invalid multipart upload.")
+		return
+	}
+	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
+	}
+	files := batchFiles(r.MultipartForm)
+	relativePaths := values(r.MultipartForm, "relative_path")
+	if len(relativePaths) == 0 {
+		relativePaths = values(r.MultipartForm, "relative_paths")
+	}
+	result, err := a.images.CreateBatch(r.Context(), user.ID, "web", files, relativePaths)
+	if err != nil {
+		code, message := images.PublicUploadError(err)
+		a.writeError(w, r, uploadHTTPStatus(code), code, message)
+		return
+	}
+	a.audit(r, &user.ID, "image.upload_batch", "upload_batch", result.BatchID, "{}")
+	a.writeJSON(w, r, http.StatusOK, result)
+}
+
+func (a *API) listImages(w http.ResponseWriter, r *http.Request) {
+	user := middleware.UserFromRequest(r)
+	if user == nil {
+		a.writeError(w, r, http.StatusUnauthorized, "unauthorized", "Authentication required.")
+		return
+	}
+	result, err := a.images.List(r.Context(), user.ID)
+	if err != nil {
+		a.writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.")
+		return
+	}
+	a.writeJSON(w, r, http.StatusOK, map[string]any{"images": result})
+}
+
+func (a *API) getImage(w http.ResponseWriter, r *http.Request) {
+	user := middleware.UserFromRequest(r)
+	if user == nil {
+		a.writeError(w, r, http.StatusUnauthorized, "unauthorized", "Authentication required.")
+		return
+	}
+	image, err := a.images.Get(r.Context(), user.ID, r.PathValue("id"))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			a.writeError(w, r, http.StatusNotFound, "not_found", "Image not found.")
+			return
+		}
+		a.writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.")
+		return
+	}
+	a.writeJSON(w, r, http.StatusOK, image)
+}
+
+func (a *API) serveImage(w http.ResponseWriter, r *http.Request) {
+	served, err := a.images.Serve(r.Context(), r.PathValue("id"))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.NotFound(w, r)
+			return
+		}
+		code, _ := images.PublicUploadError(err)
+		if code == "forbidden" {
+			http.NotFound(w, r)
+			return
+		}
+		a.logger.App().Printf("image serve failed request_id=%s image_id=%s err=%v", middleware.RequestIDFromContext(r.Context()), r.PathValue("id"), err)
+		http.NotFound(w, r)
+		return
+	}
+	defer served.Reader.Close()
+
+	w.Header().Set("Content-Type", served.ContentType)
+	w.Header().Set("Content-Length", strconv.FormatInt(served.Size, 10))
+	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, served.Reader)
+}
+
+func (a *API) requirePermission(w http.ResponseWriter, r *http.Request, permission string) (*auth.User, bool) {
+	user := middleware.UserFromRequest(r)
+	if user == nil {
+		a.writeError(w, r, http.StatusUnauthorized, "unauthorized", "Authentication required.")
+		return nil, false
+	}
+	for _, candidate := range rbac.Permissions(user.Role) {
+		if candidate == permission {
+			return user, true
+		}
+	}
+	a.writeError(w, r, http.StatusForbidden, "forbidden", "Permission denied.")
+	return nil, false
 }
 
 func (a *API) health(w http.ResponseWriter, r *http.Request) {
@@ -139,6 +289,83 @@ func (a *API) audit(r *http.Request, actor *string, action, targetType, targetID
 		uuid.NewString(), time.Now().UTC().Format(time.RFC3339Nano), actor, auth.ClientIP(r), action, targetType, targetID, metadata)
 	if err != nil {
 		a.logger.App().Printf("audit write failed request_id=%s err=%v", middleware.RequestIDFromContext(r.Context()), err)
+	}
+}
+
+func singleFile(form *multipart.Form) (*multipart.FileHeader, error) {
+	if form == nil || len(form.File) == 0 {
+		return nil, images.UploadError{Code: "missing_file", Message: "No file was provided."}
+	}
+	for _, key := range []string{"file", "files"} {
+		if headers := form.File[key]; len(headers) > 0 {
+			return headers[0], nil
+		}
+	}
+	keys := make([]string, 0, len(form.File))
+	for key := range form.File {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if len(form.File[key]) > 0 {
+			return form.File[key][0], nil
+		}
+	}
+	return nil, images.UploadError{Code: "missing_file", Message: "No file was provided."}
+}
+
+func batchFiles(form *multipart.Form) []*multipart.FileHeader {
+	if form == nil {
+		return nil
+	}
+	files := make([]*multipart.FileHeader, 0)
+	seen := map[*multipart.FileHeader]bool{}
+	for _, key := range []string{"files", "file"} {
+		for _, header := range form.File[key] {
+			files = append(files, header)
+			seen[header] = true
+		}
+	}
+	keys := make([]string, 0, len(form.File))
+	for key := range form.File {
+		if key != "files" && key != "file" {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		for _, header := range form.File[key] {
+			if !seen[header] {
+				files = append(files, header)
+			}
+		}
+	}
+	return files
+}
+
+func firstValue(form *multipart.Form, key string) string {
+	items := values(form, key)
+	if len(items) == 0 {
+		return ""
+	}
+	return items[0]
+}
+
+func values(form *multipart.Form, key string) []string {
+	if form == nil || form.Value == nil {
+		return nil
+	}
+	return form.Value[key]
+}
+
+func uploadHTTPStatus(code string) int {
+	switch code {
+	case "missing_file", "invalid_filename", "invalid_relative_path", "invalid_upload_type", "executable_rejected", "svg_disabled", "file_too_large", "too_many_files":
+		return http.StatusBadRequest
+	case "forbidden":
+		return http.StatusForbidden
+	default:
+		return http.StatusInternalServerError
 	}
 }
 
