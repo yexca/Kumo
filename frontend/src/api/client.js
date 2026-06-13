@@ -75,3 +75,69 @@ export function uploadBatch(files) {
 export function listImages() {
   return api('/api/v1/images');
 }
+
+export function deleteImage(id) {
+  return api(`/api/v1/images/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function listTokens() {
+  return api('/api/v1/tokens');
+}
+
+export function createToken(name) {
+  return api('/api/v1/tokens', {
+    method: 'POST',
+    body: JSON.stringify({ name })
+  });
+}
+
+export function deleteToken(id) {
+  return api(`/api/v1/tokens/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function listAdminUsers() {
+  return api('/api/v1/admin/users');
+}
+
+export function createAdminUser(user) {
+  return api('/api/v1/admin/users', {
+    method: 'POST',
+    body: JSON.stringify(user)
+  });
+}
+
+export function updateAdminUser(id, patch) {
+  return api(`/api/v1/admin/users/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch)
+  });
+}
+
+export function resetAdminPassword(id, password) {
+  return api(`/api/v1/admin/users/${encodeURIComponent(id)}/reset-password`, {
+    method: 'POST',
+    body: JSON.stringify({ password })
+  });
+}
+
+export function listAdminImages(filters = {}) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) params.set(key, value);
+  }
+  const query = params.toString();
+  return api(`/api/v1/admin/images${query ? `?${query}` : ''}`);
+}
+
+export function deleteAdminImage(id) {
+  return api(`/api/v1/admin/images/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function listAuditLogs(filters = {}) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) params.set(key, value);
+  }
+  const query = params.toString();
+  return api(`/api/v1/admin/audit-logs${query ? `?${query}` : ''}`);
+}

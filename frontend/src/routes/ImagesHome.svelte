@@ -1,11 +1,12 @@
 <script>
   import { onMount } from 'svelte';
-  import { listImages, uploadBatch, uploadImage } from '../api/client.js';
+  import { deleteImage, listImages, uploadBatch, uploadImage } from '../api/client.js';
   import { t } from '../i18n/index.js';
 
   export let user;
   export let permissions = [];
   export let onLogout;
+  export let onNavigate;
 
   let fileInput;
   let folderInput;
@@ -18,7 +19,9 @@
   let notice = '';
   let libraryError = '';
 
-  $: canUpload = permissions.includes('upload');
+  $: canUpload = permissions.includes('images.upload');
+  $: canDelete = permissions.includes('images.delete_own');
+  $: canAdmin = permissions.includes('users.update') || permissions.includes('audit.view');
 
   onMount(() => {
     refreshImages();
@@ -97,6 +100,12 @@
     await navigator.clipboard.writeText(url);
   }
 
+  async function removeImage(id) {
+    if (!canDelete || !confirm(t('images.deleteConfirm'))) return;
+    await deleteImage(id);
+    await refreshImages();
+  }
+
   function errorText(code, fallback) {
     const labels = {
       missing_file: t('upload.errors.missingFile'),
@@ -137,7 +146,14 @@
       <h1>{t('images.title')}</h1>
       <p>{user.display_name || user.username} · {t('images.role')}: {user.role}</p>
     </div>
-    <button class="secondary" on:click={onLogout}>{t('images.logout')}</button>
+    <nav class="topnav" aria-label={t('nav.label')}>
+      <button class="secondary" type="button" on:click={() => onNavigate('images')}>{t('nav.images')}</button>
+      <button class="secondary" type="button" on:click={() => onNavigate('tokens')}>{t('nav.tokens')}</button>
+      {#if canAdmin}
+        <button class="secondary" type="button" on:click={() => onNavigate('admin')}>{t('nav.admin')}</button>
+      {/if}
+      <button class="secondary" on:click={onLogout}>{t('images.logout')}</button>
+    </nav>
   </header>
 
   <section class="workspace-grid">
@@ -265,6 +281,9 @@
               <div class="image-actions">
                 <button class="secondary compact" type="button" on:click={() => copy(image.url)}>{t('images.copy')}</button>
                 <a class="button-link" href={image.url} target="_blank" rel="noreferrer">{t('images.open')}</a>
+                {#if canDelete}
+                  <button class="secondary compact danger" type="button" on:click={() => removeImage(image.id)}>{t('images.delete')}</button>
+                {/if}
               </div>
             </article>
           {/each}

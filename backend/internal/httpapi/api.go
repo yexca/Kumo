@@ -54,8 +54,19 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/me", a.me)
 	mux.HandleFunc("POST /api/v1/upload", a.upload)
 	mux.HandleFunc("POST /api/v1/upload/batch", a.uploadBatch)
+	mux.HandleFunc("POST /api/v1/tokens", a.createToken)
+	mux.HandleFunc("GET /api/v1/tokens", a.listTokens)
+	mux.HandleFunc("DELETE /api/v1/tokens/{id}", a.deleteToken)
 	mux.HandleFunc("GET /api/v1/images", a.listImages)
 	mux.HandleFunc("GET /api/v1/images/{id}", a.getImage)
+	mux.HandleFunc("DELETE /api/v1/images/{id}", a.deleteImage)
+	mux.HandleFunc("GET /api/v1/admin/users", a.adminListUsers)
+	mux.HandleFunc("POST /api/v1/admin/users", a.adminCreateUser)
+	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", a.adminUpdateUser)
+	mux.HandleFunc("POST /api/v1/admin/users/{id}/reset-password", a.adminResetPassword)
+	mux.HandleFunc("GET /api/v1/admin/images", a.adminListImages)
+	mux.HandleFunc("DELETE /api/v1/admin/images/{id}", a.adminDeleteImage)
+	mux.HandleFunc("GET /api/v1/admin/audit-logs", a.adminAuditLogs)
 	mux.HandleFunc("GET /i/{id}", a.serveImage)
 	mux.HandleFunc("HEAD /i/{id}", a.serveImage)
 
@@ -69,7 +80,7 @@ func (a *API) Handler() http.Handler {
 }
 
 func (a *API) upload(w http.ResponseWriter, r *http.Request) {
-	user, ok := a.requirePermission(w, r, "upload")
+	user, ok := a.requirePermission(w, r, rbac.ImagesUpload)
 	if !ok {
 		return
 	}
@@ -99,7 +110,7 @@ func (a *API) upload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) uploadBatch(w http.ResponseWriter, r *http.Request) {
-	user, ok := a.requirePermission(w, r, "upload")
+	user, ok := a.requirePermission(w, r, rbac.ImagesUpload)
 	if !ok {
 		return
 	}
@@ -128,12 +139,18 @@ func (a *API) uploadBatch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) listImages(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromRequest(r)
-	if user == nil {
-		a.writeError(w, r, http.StatusUnauthorized, "unauthorized", "Authentication required.")
+	user, ok := a.requirePermission(w, r, rbac.ImagesViewOwn)
+	if !ok {
 		return
 	}
-	result, err := a.images.List(r.Context(), user.ID)
+	result, err := a.images.ListWithOptions(r.Context(), images.ListOptions{
+		UserID:    user.ID,
+		ManageAll: rbac.HasPermission(user.Role, rbac.ImagesManageAll),
+		Uploader:  r.URL.Query().Get("uploader"),
+		MIMEType:  r.URL.Query().Get("mime_type"),
+		FromDate:  r.URL.Query().Get("from"),
+		ToDate:    r.URL.Query().Get("to"),
+	})
 	if err != nil {
 		a.writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.")
 		return
@@ -142,9 +159,8 @@ func (a *API) listImages(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) getImage(w http.ResponseWriter, r *http.Request) {
-	user := middleware.UserFromRequest(r)
-	if user == nil {
-		a.writeError(w, r, http.StatusUnauthorized, "unauthorized", "Authentication required.")
+	user, ok := a.requirePermission(w, r, rbac.ImagesViewOwn)
+	if !ok {
 		return
 	}
 	image, err := a.images.Get(r.Context(), user.ID, r.PathValue("id"))
@@ -157,6 +173,25 @@ func (a *API) getImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.writeJSON(w, r, http.StatusOK, image)
+}
+
+func (a *API) deleteImage(w http.ResponseWriter, r *http.Request) {
+	user, ok := a.requirePermission(w, r, rbac.ImagesDeleteOwn)
+	if !ok {
+		return
+	}
+	manageAll := rbac.HasPermission(user.Role, rbac.ImagesManageAll)
+	imageID := r.PathValue("id")
+	if err := a.images.Delete(r.Context(), user.ID, imageID, manageAll); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			a.writeError(w, r, http.StatusNotFound, "not_found", "Image not found.")
+			return
+		}
+		a.writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.")
+		return
+	}
+	a.audit(r, &user.ID, "image.delete", "image", imageID, "{}")
+	a.writeJSON(w, r, http.StatusOK, map[string]any{})
 }
 
 func (a *API) serveImage(w http.ResponseWriter, r *http.Request) {
@@ -194,10 +229,8 @@ func (a *API) requirePermission(w http.ResponseWriter, r *http.Request, permissi
 		a.writeError(w, r, http.StatusUnauthorized, "unauthorized", "Authentication required.")
 		return nil, false
 	}
-	for _, candidate := range rbac.Permissions(user.Role) {
-		if candidate == permission {
-			return user, true
-		}
+	if rbac.HasPermission(user.Role, permission) {
+		return user, true
 	}
 	a.writeError(w, r, http.StatusForbidden, "forbidden", "Permission denied.")
 	return nil, false

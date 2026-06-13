@@ -57,6 +57,8 @@ type BatchResult struct {
 
 type Image struct {
 	ID               string  `json:"id"`
+	UploaderUserID   string  `json:"uploader_user_id,omitempty"`
+	UploaderUsername string  `json:"uploader_username,omitempty"`
 	OriginalFilename string  `json:"original_filename"`
 	StoredFilename   string  `json:"stored_filename"`
 	URL              string  `json:"url"`
@@ -68,6 +70,16 @@ type Image struct {
 	Height           *int    `json:"height,omitempty"`
 	SHA256           *string `json:"sha256,omitempty"`
 	CreatedAt        string  `json:"created_at"`
+}
+
+type ListOptions struct {
+	UserID    string
+	ManageAll bool
+	Uploader  string
+	MIMEType  string
+	FromDate  string
+	ToDate    string
+	Limit     int
 }
 
 type ServedImage struct {
@@ -203,11 +215,43 @@ func (s *Service) CreateBatch(ctx context.Context, userID, source string, files 
 }
 
 func (s *Service) List(ctx context.Context, userID string) ([]Image, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, original_filename, stored_filename, url_path, mime_type, extension, file_size, width, height, sha256, created_at
-		FROM images
-		WHERE uploader_user_id = ? AND deleted_at IS NULL
-		ORDER BY created_at DESC
-		LIMIT 200`, userID)
+	return s.ListWithOptions(ctx, ListOptions{UserID: userID})
+}
+
+func (s *Service) ListWithOptions(ctx context.Context, opts ListOptions) ([]Image, error) {
+	limit := opts.Limit
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	where := []string{"i.deleted_at IS NULL"}
+	args := []any{}
+	if !opts.ManageAll {
+		where = append(where, "i.uploader_user_id = ?")
+		args = append(args, opts.UserID)
+	}
+	if opts.Uploader != "" {
+		where = append(where, "(i.uploader_user_id = ? OR u.username = ?)")
+		args = append(args, opts.Uploader, opts.Uploader)
+	}
+	if opts.MIMEType != "" {
+		where = append(where, "i.mime_type = ?")
+		args = append(args, opts.MIMEType)
+	}
+	if opts.FromDate != "" {
+		where = append(where, "i.created_at >= ?")
+		args = append(args, opts.FromDate)
+	}
+	if opts.ToDate != "" {
+		where = append(where, "i.created_at <= ?")
+		args = append(args, opts.ToDate)
+	}
+	args = append(args, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT i.id, i.uploader_user_id, COALESCE(u.username, ''), i.original_filename, i.stored_filename, i.url_path, i.mime_type, i.extension, i.file_size, i.width, i.height, i.sha256, i.created_at
+		FROM images i
+		LEFT JOIN users u ON u.id = i.uploader_user_id
+		WHERE `+strings.Join(where, " AND ")+`
+		ORDER BY i.created_at DESC
+		LIMIT ?`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -216,9 +260,10 @@ func (s *Service) List(ctx context.Context, userID string) ([]Image, error) {
 }
 
 func (s *Service) Get(ctx context.Context, userID, imageID string) (Image, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT id, original_filename, stored_filename, url_path, mime_type, extension, file_size, width, height, sha256, created_at
-		FROM images
-		WHERE id = ? AND uploader_user_id = ? AND deleted_at IS NULL`, imageID, userID)
+	row := s.db.QueryRowContext(ctx, `SELECT i.id, i.uploader_user_id, COALESCE(u.username, ''), i.original_filename, i.stored_filename, i.url_path, i.mime_type, i.extension, i.file_size, i.width, i.height, i.sha256, i.created_at
+		FROM images i
+		LEFT JOIN users u ON u.id = i.uploader_user_id
+		WHERE i.id = ? AND i.uploader_user_id = ? AND i.deleted_at IS NULL`, imageID, userID)
 	var image Image
 	err := scanImage(row, &image)
 	if err != nil {
@@ -226,6 +271,45 @@ func (s *Service) Get(ctx context.Context, userID, imageID string) (Image, error
 	}
 	image.URL = joinPublicURL(s.cfg.PublicBaseURL, image.URLPath)
 	return image, nil
+}
+
+func (s *Service) Delete(ctx context.Context, userID, imageID string, manageAll bool) error {
+	where := "id = ? AND deleted_at IS NULL"
+	args := []any{imageID}
+	if !manageAll {
+		where += " AND uploader_user_id = ?"
+		args = append(args, userID)
+	}
+	var storagePath, backend string
+	row := s.db.QueryRowContext(ctx, `SELECT storage_path, storage_backend FROM images WHERE `+where, args...)
+	if err := row.Scan(&storagePath, &backend); err != nil {
+		return err
+	}
+	if backend != s.storage.Name() {
+		return uploadError("storage_backend_unavailable", "Storage backend is unavailable.")
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	args = []any{now, now, imageID}
+	query := `UPDATE images SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL`
+	if !manageAll {
+		query += ` AND uploader_user_id = ?`
+		args = append(args, userID)
+	}
+	result, err := s.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return sql.ErrNoRows
+	}
+	if err := s.storage.Delete(ctx, storagePath); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *Service) Serve(ctx context.Context, imageID string) (ServedImage, error) {
@@ -316,6 +400,8 @@ type rowScanner interface {
 func scanImage(row rowScanner, image *Image) error {
 	return row.Scan(
 		&image.ID,
+		&image.UploaderUserID,
+		&image.UploaderUsername,
 		&image.OriginalFilename,
 		&image.StoredFilename,
 		&image.URLPath,

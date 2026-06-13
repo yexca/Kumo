@@ -1,13 +1,27 @@
 <script>
   import { onMount } from 'svelte';
+  import Admin from './routes/Admin.svelte';
   import Login from './routes/Login.svelte';
   import ImagesHome from './routes/ImagesHome.svelte';
+  import Tokens from './routes/Tokens.svelte';
   import { session, loadSession, logout } from './stores/session.js';
   import { t } from './i18n/index.js';
 
+  let view = 'images';
+
   onMount(() => {
     loadSession();
+    const hash = window.location.hash.replace('#', '');
+    if (['images', 'tokens', 'admin'].includes(hash)) view = hash;
   });
+
+  function navigate(next) {
+    view = next;
+    window.location.hash = next;
+  }
+
+  $: canAdmin = $session.permissions.includes('users.update') || $session.permissions.includes('audit.view');
+  $: if (view === 'admin' && !canAdmin) view = 'images';
 </script>
 
 {#if $session.loading}
@@ -18,7 +32,13 @@
     </section>
   </main>
 {:else if $session.authenticated}
-  <ImagesHome user={$session.user} permissions={$session.permissions} onLogout={logout} />
+  {#if view === 'tokens'}
+    <Tokens user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
+  {:else if view === 'admin' && canAdmin}
+    <Admin user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
+  {:else}
+    <ImagesHome user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
+  {/if}
 {:else}
   <Login />
 {/if}

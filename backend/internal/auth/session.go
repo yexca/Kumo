@@ -14,6 +14,7 @@ import (
 )
 
 const SessionCookieName = "image_host_session"
+const APITokenPrefix = "ihp_"
 
 type User struct {
 	ID          string  `json:"id"`
@@ -59,13 +60,32 @@ func (s *Service) UserForToken(token string) (*User, error) {
 	row := s.db.QueryRow(`SELECT u.id, u.username, u.display_name, u.email, u.role, u.status, u.locale
 		FROM sessions s
 		JOIN users u ON u.id = s.user_id
-		WHERE s.session_hash = ? AND s.expires_at > ? AND u.status = 'active'`,
+		WHERE s.session_hash = ? AND s.expires_at > ? AND u.status = 'active' AND u.role != 'disabled'`,
 		s.HashToken(token), now)
 	var user User
 	if err := row.Scan(&user.ID, &user.Username, &user.DisplayName, &user.Email, &user.Role, &user.Status, &user.Locale); err != nil {
 		return nil, err
 	}
 	_, _ = s.db.Exec(`UPDATE sessions SET last_seen_at = ? WHERE session_hash = ?`, now, s.HashToken(token))
+	return &user, nil
+}
+
+func (s *Service) UserForBearerToken(token string) (*User, error) {
+	if token == "" {
+		return nil, sql.ErrNoRows
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	tokenHash := s.HashToken(token)
+	row := s.db.QueryRow(`SELECT u.id, u.username, u.display_name, u.email, u.role, u.status, u.locale
+		FROM api_tokens t
+		JOIN users u ON u.id = t.user_id
+		WHERE t.token_hash = ? AND t.revoked_at IS NULL AND u.status = 'active' AND u.role != 'disabled'`,
+		tokenHash)
+	var user User
+	if err := row.Scan(&user.ID, &user.Username, &user.DisplayName, &user.Email, &user.Role, &user.Status, &user.Locale); err != nil {
+		return nil, err
+	}
+	_, _ = s.db.Exec(`UPDATE api_tokens SET last_used_at = ? WHERE token_hash = ?`, now, tokenHash)
 	return &user, nil
 }
 
@@ -114,6 +134,14 @@ func randomToken(bytes int) (string, error) {
 		return "", err
 	}
 	return base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+func NewAPIToken() (string, error) {
+	token, err := randomToken(32)
+	if err != nil {
+		return "", err
+	}
+	return APITokenPrefix + token, nil
 }
 
 func isHTTPS(raw string) bool {

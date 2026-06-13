@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"runtime/debug"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -55,13 +56,31 @@ func Authenticate(authService *auth.Service) func(http.Handler) http.Handler {
 				user, err := authService.UserForToken(cookie.Value)
 				if err == nil {
 					r = r.WithContext(WithUser(r.Context(), user))
+					next.ServeHTTP(w, r)
+					return
 				} else if err != sql.ErrNoRows {
 					fmt.Printf("session validation failed: %v\n", err)
+				}
+			}
+			if token := bearerToken(r.Header.Get("Authorization")); token != "" {
+				user, err := authService.UserForBearerToken(token)
+				if err == nil {
+					r = r.WithContext(WithUser(r.Context(), user))
+				} else if err != sql.ErrNoRows {
+					fmt.Printf("bearer token validation failed: %v\n", err)
 				}
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+func bearerToken(header string) string {
+	scheme, token, ok := strings.Cut(header, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return ""
+	}
+	return strings.TrimSpace(token)
 }
 
 func Chain(handler http.Handler, middleware ...func(http.Handler) http.Handler) http.Handler {
