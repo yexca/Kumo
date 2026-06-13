@@ -136,6 +136,31 @@ select {
   color: #1b1f23;
 }
 
+.compact-input {
+  width: 86px;
+  min-height: 36px;
+  padding: 0 8px;
+  font-size: 0.88rem;
+}
+
+.signed-output {
+  min-height: 36px;
+  font-size: 0.84rem;
+}
+
+.checkbox-row {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.checkbox-row input,
+td input[type="checkbox"] {
+  width: auto;
+  min-height: auto;
+}
+
 input:focus,
 select:focus {
   outline: 3px solid rgba(22, 107, 95, 0.18);

@@ -1,13 +1,19 @@
 package auth
 
 import (
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +21,7 @@ import (
 
 const SessionCookieName = "image_host_session"
 const APITokenPrefix = "ihp_"
+const MaxSignedURLDuration = 7 * 24 * time.Hour
 
 type User struct {
 	ID          string  `json:"id"`
@@ -102,6 +109,55 @@ func (s *Service) HashToken(token string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
+func (s *Service) SignedImageURL(imageID string, expires time.Time) (string, error) {
+	if imageID == "" {
+		return "", fmt.Errorf("image id is required")
+	}
+	expires = expires.UTC()
+	if expires.Before(time.Now().UTC()) {
+		return "", fmt.Errorf("expires must be in the future")
+	}
+	if time.Until(expires) > MaxSignedURLDuration {
+		return "", fmt.Errorf("expires exceeds maximum duration")
+	}
+	path := "/i/" + imageID
+	expiresUnix := strconv.FormatInt(expires.Unix(), 10)
+	sig := s.signImagePath(path, expiresUnix)
+	parsed, err := url.Parse(strings.TrimRight(s.publicBaseURL, "/"))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		parsed = &url.URL{Path: path}
+	} else {
+		parsed.Path = strings.TrimRight(parsed.Path, "/") + path
+	}
+	query := parsed.Query()
+	query.Set("expires", expiresUnix)
+	query.Set("sig", sig)
+	parsed.RawQuery = query.Encode()
+	parsed.Fragment = ""
+	return parsed.String(), nil
+}
+
+func (s *Service) VerifySignedImageURL(imageID, expiresRaw, sig string, now time.Time) bool {
+	if imageID == "" || expiresRaw == "" || sig == "" {
+		return false
+	}
+	expiresUnix, err := strconv.ParseInt(expiresRaw, 10, 64)
+	if err != nil {
+		return false
+	}
+	if !now.UTC().Before(time.Unix(expiresUnix, 0).UTC()) {
+		return false
+	}
+	expected := s.signImagePath("/i/"+imageID, expiresRaw)
+	return subtle.ConstantTimeCompare([]byte(expected), []byte(sig)) == 1
+}
+
+func (s *Service) signImagePath(path, expiresRaw string) string {
+	mac := hmac.New(sha256.New, []byte(s.signingSecret))
+	_, _ = mac.Write([]byte("GET\n" + path + "\nexpires=" + expiresRaw))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 func (s *Service) Cookie(token string, expires time.Time) *http.Cookie {
 	return &http.Cookie{
 		Name:     SessionCookieName,
@@ -153,8 +209,9 @@ func isHTTPS(raw string) bool {
 }
 
 func ClientIP(r *http.Request) string {
-	if forwarded := r.Header.Get("X-Forwarded-For"); forwarded != "" {
-		return forwarded
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err == nil {
+		return host
 	}
 	return r.RemoteAddr
 }

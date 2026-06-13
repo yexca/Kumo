@@ -1,6 +1,6 @@
 <script>
   import { onMount } from 'svelte';
-  import { deleteImage, listImages, uploadBatch, uploadImage } from '../api/client.js';
+  import { createSignedURL, deleteImage, listImages, uploadBatch, uploadImage } from '../api/client.js';
   import { t } from '../i18n/index.js';
 
   export let user;
@@ -18,6 +18,8 @@
   let dragActive = false;
   let notice = '';
   let libraryError = '';
+  let signedMinutes = {};
+  let signedLinks = {};
 
   $: canUpload = permissions.includes('images.upload');
   $: canDelete = permissions.includes('images.delete_own');
@@ -104,6 +106,21 @@
     if (!canDelete || !confirm(t('images.deleteConfirm'))) return;
     await deleteImage(id);
     await refreshImages();
+  }
+
+  async function createShareLink(image) {
+    libraryError = '';
+    try {
+      const result = await createSignedURL(image.id, signedMinutes[image.id] || 60);
+      signedLinks = { ...signedLinks, [image.id]: result.url };
+      await copy(result.url);
+    } catch (err) {
+      libraryError = errorText(err.code, err.message);
+    }
+  }
+
+  function updateSignedMinutes(id, value) {
+    signedMinutes = { ...signedMinutes, [id]: value };
   }
 
   function errorText(code, fallback) {
@@ -281,10 +298,15 @@
               <div class="image-actions">
                 <button class="secondary compact" type="button" on:click={() => copy(image.url)}>{t('images.copy')}</button>
                 <a class="button-link" href={image.url} target="_blank" rel="noreferrer">{t('images.open')}</a>
+                <input class="compact-input" min="1" max="10080" type="number" value={signedMinutes[image.id] || 60} on:input={(event) => updateSignedMinutes(image.id, event.currentTarget.value)} aria-label={t('images.signedMinutes')} />
+                <button class="secondary compact" type="button" on:click={() => createShareLink(image)}>{t('images.signedUrl')}</button>
                 {#if canDelete}
                   <button class="secondary compact danger" type="button" on:click={() => removeImage(image.id)}>{t('images.delete')}</button>
                 {/if}
               </div>
+              {#if signedLinks[image.id]}
+                <input class="signed-output" readonly value={signedLinks[image.id]} on:focus={(event) => event.currentTarget.select()} />
+              {/if}
             </article>
           {/each}
         </div>

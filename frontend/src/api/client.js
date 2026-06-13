@@ -80,6 +80,13 @@ export function deleteImage(id) {
   return api(`/api/v1/images/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
+export function createSignedURL(id, minutes) {
+  return api(`/api/v1/images/${encodeURIComponent(id)}/signed-url`, {
+    method: 'POST',
+    body: JSON.stringify({ minutes: Number(minutes) || 60 })
+  });
+}
+
 export function listTokens() {
   return api('/api/v1/tokens');
 }
@@ -131,6 +138,39 @@ export function listAdminImages(filters = {}) {
 
 export function deleteAdminImage(id) {
   return api(`/api/v1/admin/images/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function getAdminSettings() {
+  return api('/api/v1/admin/settings');
+}
+
+export function updateAdminSettings(settings) {
+  return api('/api/v1/admin/settings', {
+    method: 'PATCH',
+    body: JSON.stringify(settings)
+  });
+}
+
+export function listAllowedDomains() {
+  return api('/api/v1/admin/allowed-domains');
+}
+
+export function createAllowedDomain(domain) {
+  return api('/api/v1/admin/allowed-domains', {
+    method: 'POST',
+    body: JSON.stringify(domain)
+  });
+}
+
+export function updateAllowedDomain(id, patch) {
+  return api(`/api/v1/admin/allowed-domains/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch)
+  });
+}
+
+export function deleteAllowedDomain(id) {
+  return api(`/api/v1/admin/allowed-domains/${encodeURIComponent(id)}`, { method: 'DELETE' });
 }
 
 export function listAuditLogs(filters = {}) {

@@ -2,6 +2,8 @@ package config
 
 import (
 	"bufio"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -11,22 +13,23 @@ import (
 )
 
 type Config struct {
-	HTTPAddr             string
-	PublicBaseURL        string
-	DBPath               string
-	UploadPath           string
-	LogPath              string
-	ConfigPath           string
-	MigrationsPath       string
-	MaxUploadBytes       int64
-	MaxBatchFiles        int
-	DefaultAccessMode    string
-	RegistrationEnabled  bool
-	DefaultLocale        string
-	InitialAdminUsername string
-	InitialAdminPassword string
-	InitialAdminEmail    string
-	SigningSecret        string
+	HTTPAddr               string
+	PublicBaseURL          string
+	DBPath                 string
+	UploadPath             string
+	LogPath                string
+	ConfigPath             string
+	MigrationsPath         string
+	MaxUploadBytes         int64
+	MaxBatchFiles          int
+	DefaultAccessMode      string
+	RegistrationEnabled    bool
+	DefaultLocale          string
+	InitialAdminUsername   string
+	InitialAdminPassword   string
+	InitialAdminEmail      string
+	SigningSecret          string
+	SigningSecretGenerated bool
 }
 
 func Load() (Config, error) {
@@ -52,7 +55,12 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("APP_DEFAULT_ACCESS_MODE must be public or private")
 	}
 	if cfg.SigningSecret == "" {
-		cfg.SigningSecret = "development-signing-secret"
+		secret, err := randomSecret()
+		if err != nil {
+			return Config{}, fmt.Errorf("generate signing secret: %w", err)
+		}
+		cfg.SigningSecret = secret
+		cfg.SigningSecretGenerated = true
 	}
 	return cfg, nil
 }
@@ -182,4 +190,12 @@ func setInt(target *int, key string) {
 			*target = parsed
 		}
 	}
+}
+
+func randomSecret() (string, error) {
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(buf), nil
 }

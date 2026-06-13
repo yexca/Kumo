@@ -88,6 +88,14 @@ type ServedImage struct {
 	Size        int64
 }
 
+type ServeMetadata struct {
+	ID             string
+	UploaderUserID string
+	StoragePath    string
+	StorageBackend string
+	MIMEType       string
+}
+
 func NewService(db *sql.DB, cfg config.Config, backend storage.Backend) *Service {
 	return &Service{db: db, cfg: cfg, storage: backend}
 }
@@ -260,10 +268,20 @@ func (s *Service) ListWithOptions(ctx context.Context, opts ListOptions) ([]Imag
 }
 
 func (s *Service) Get(ctx context.Context, userID, imageID string) (Image, error) {
+	return s.GetForUser(ctx, userID, imageID, false)
+}
+
+func (s *Service) GetForUser(ctx context.Context, userID, imageID string, manageAll bool) (Image, error) {
+	where := "i.id = ? AND i.deleted_at IS NULL"
+	args := []any{imageID}
+	if !manageAll {
+		where += " AND i.uploader_user_id = ?"
+		args = append(args, userID)
+	}
 	row := s.db.QueryRowContext(ctx, `SELECT i.id, i.uploader_user_id, COALESCE(u.username, ''), i.original_filename, i.stored_filename, i.url_path, i.mime_type, i.extension, i.file_size, i.width, i.height, i.sha256, i.created_at
 		FROM images i
 		LEFT JOIN users u ON u.id = i.uploader_user_id
-		WHERE i.id = ? AND i.uploader_user_id = ? AND i.deleted_at IS NULL`, imageID, userID)
+		WHERE `+where, args...)
 	var image Image
 	err := scanImage(row, &image)
 	if err != nil {
@@ -313,23 +331,37 @@ func (s *Service) Delete(ctx context.Context, userID, imageID string, manageAll 
 }
 
 func (s *Service) Serve(ctx context.Context, imageID string) (ServedImage, error) {
-	var storagePath, backend, mimeType string
-	err := s.db.QueryRowContext(ctx, `SELECT storage_path, storage_backend, mime_type FROM images WHERE id = ? AND deleted_at IS NULL`, imageID).
-		Scan(&storagePath, &backend, &mimeType)
+	meta, err := s.LookupForServe(ctx, imageID)
 	if err != nil {
 		return ServedImage{}, err
-	}
-	if backend != s.storage.Name() {
-		return ServedImage{}, uploadError("storage_backend_unavailable", "Storage backend is unavailable.")
 	}
 	if s.cfg.DefaultAccessMode != "public" {
 		return ServedImage{}, uploadError("forbidden", "Image access is not public.")
 	}
-	reader, info, err := s.storage.Open(ctx, storagePath)
+	return s.OpenServed(ctx, meta)
+}
+
+func (s *Service) LookupForServe(ctx context.Context, imageID string) (ServeMetadata, error) {
+	var meta ServeMetadata
+	err := s.db.QueryRowContext(ctx, `SELECT id, uploader_user_id, storage_path, storage_backend, mime_type
+		FROM images
+		WHERE id = ? AND deleted_at IS NULL`, imageID).
+		Scan(&meta.ID, &meta.UploaderUserID, &meta.StoragePath, &meta.StorageBackend, &meta.MIMEType)
+	if err != nil {
+		return ServeMetadata{}, err
+	}
+	return meta, nil
+}
+
+func (s *Service) OpenServed(ctx context.Context, meta ServeMetadata) (ServedImage, error) {
+	if meta.StorageBackend != s.storage.Name() {
+		return ServedImage{}, uploadError("storage_backend_unavailable", "Storage backend is unavailable.")
+	}
+	reader, info, err := s.storage.Open(ctx, meta.StoragePath)
 	if err != nil {
 		return ServedImage{}, err
 	}
-	return ServedImage{Reader: reader, ContentType: mimeType, Size: info.Size}, nil
+	return ServedImage{Reader: reader, ContentType: meta.MIMEType, Size: info.Size}, nil
 }
 
 func (s *Service) writeTemp(ctx context.Context, fileHeader *multipart.FileHeader) (string, int64, string, error) {

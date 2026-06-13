@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -92,6 +93,97 @@ func TestDisabledUserBearerTokenIsRejected(t *testing.T) {
 	}
 }
 
+func TestPrivateModeAllowsOwnerSessionAndSignedURL(t *testing.T) {
+	api, conn := testAPI(t)
+	userID := seedUser(t, conn, "uploader", "uploader", "active")
+	imageID := seedImage(t, api, conn, userID, []byte("private image"))
+	setSetting(t, conn, "global_access_mode", "private")
+
+	req := httptest.NewRequest(http.MethodGet, "/i/"+imageID, nil)
+	rec := httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("anonymous private response = %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/i/"+imageID, nil)
+	req.AddCookie(testSession(t, api, userID))
+	rec = httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("owner private response = %d %s", rec.Code, rec.Body.String())
+	}
+
+	signed, err := api.authSvc.SignedImageURL(imageID, time.Now().UTC().Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req = httptest.NewRequest(http.MethodGet, signed, nil)
+	rec = httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("signed private response = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRefererAllowlistAndNoRefererDeny(t *testing.T) {
+	api, conn := testAPI(t)
+	userID := seedUser(t, conn, "uploader", "uploader", "active")
+	imageID := seedImage(t, api, conn, userID, []byte("referer image"))
+	setSetting(t, conn, "no_referer_behavior", "deny")
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := conn.Exec(`INSERT INTO allowed_domains(id, pattern, enabled, created_at, updated_at)
+		VALUES (?, '*.example.com', 1, ?, ?)`, uuid.NewString(), now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/i/"+imageID, nil)
+	rec := httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("no referer response = %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/i/"+imageID, nil)
+	req.Header.Set("Referer", "https://evil.example.net/page")
+	rec = httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("bad referer response = %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/i/"+imageID, nil)
+	req.Header.Set("Referer", "https://cdn.example.com/page")
+	rec = httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("allowed referer response = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAnonymousRateLimit(t *testing.T) {
+	api, conn := testAPI(t)
+	userID := seedUser(t, conn, "uploader", "uploader", "active")
+	imageID := seedImage(t, api, conn, userID, []byte("limited image"))
+	setSetting(t, conn, "anonymous_rate_limit", 1)
+	setSetting(t, conn, "anonymous_rate_window", 60)
+
+	req := httptest.NewRequest(http.MethodGet, "/i/"+imageID, nil)
+	rec := httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("first anonymous response = %d %s", rec.Code, rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/i/"+imageID, nil)
+	rec = httptest.NewRecorder()
+	api.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("limited anonymous response = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func testAPI(t *testing.T) (*API, *sql.DB) {
 	t.Helper()
 	conn, err := db.Open(filepath.Join(t.TempDir(), "app.db"))
@@ -133,6 +225,42 @@ func seedUser(t *testing.T, conn *sql.DB, username, role, status string) string 
 		t.Fatal(err)
 	}
 	return id
+}
+
+func seedImage(t *testing.T, api *API, conn *sql.DB, uploaderID string, content []byte) string {
+	t.Helper()
+	id := uuid.NewString()
+	storagePath := filepath.ToSlash(filepath.Join("test", id+".txt"))
+	fullPath := filepath.Join(api.cfg.UploadPath, filepath.FromSlash(storagePath))
+	if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(fullPath, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := conn.Exec(`INSERT INTO images(id, uploader_user_id, original_filename, stored_filename, storage_backend, storage_path, url_path, mime_type, extension, file_size, created_at, updated_at)
+		VALUES (?, ?, 'test.txt', ?, 'localfs', ?, ?, 'text/plain', 'txt', ?, ?, ?)`,
+		id, uploaderID, id+".txt", storagePath, "/i/"+id, len(content), now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func setSetting(t *testing.T, conn *sql.DB, key string, value any) {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = conn.Exec(`INSERT INTO settings(key, value, updated_at)
+		VALUES (?, ?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+		key, string(encoded), time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		t.Fatal(err)
+	}
 }
 
 func testSession(t *testing.T, api *API, userID string) *http.Cookie {

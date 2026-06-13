@@ -36,6 +36,9 @@ func run() error {
 		return fmt.Errorf("logging: %w", err)
 	}
 	defer logger.Close()
+	if cfg.SigningSecretGenerated {
+		logger.App().Println("warning: APP_SIGNING_SECRET is not set; generated a temporary signing secret for this process")
+	}
 
 	conn, err := db.Open(cfg.DBPath)
 	if err != nil {

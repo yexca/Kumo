@@ -13,12 +13,15 @@ import (
 
 	"github.com/google/uuid"
 
+	"image-host/backend/internal/accesscontrol"
 	"image-host/backend/internal/auth"
 	"image-host/backend/internal/config"
 	"image-host/backend/internal/images"
 	"image-host/backend/internal/logging"
 	"image-host/backend/internal/middleware"
+	"image-host/backend/internal/ratelimit"
 	"image-host/backend/internal/rbac"
+	"image-host/backend/internal/settings"
 	"image-host/backend/internal/storage"
 )
 
@@ -29,20 +32,24 @@ type Dependencies struct {
 }
 
 type API struct {
-	db      *sql.DB
-	cfg     config.Config
-	logger  *logging.Logger
-	authSvc *auth.Service
-	images  *images.Service
+	db       *sql.DB
+	cfg      config.Config
+	logger   *logging.Logger
+	authSvc  *auth.Service
+	images   *images.Service
+	settings *settings.Service
+	limiter  *ratelimit.Limiter
 }
 
 func New(deps Dependencies) *API {
 	return &API{
-		db:      deps.DB,
-		cfg:     deps.Config,
-		logger:  deps.Logger,
-		authSvc: auth.NewService(deps.DB, deps.Config.PublicBaseURL, deps.Config.SigningSecret),
-		images:  images.NewService(deps.DB, deps.Config, storage.NewLocalFS(deps.Config.UploadPath)),
+		db:       deps.DB,
+		cfg:      deps.Config,
+		logger:   deps.Logger,
+		authSvc:  auth.NewService(deps.DB, deps.Config.PublicBaseURL, deps.Config.SigningSecret),
+		images:   images.NewService(deps.DB, deps.Config, storage.NewLocalFS(deps.Config.UploadPath)),
+		settings: settings.NewService(deps.DB, deps.Config),
+		limiter:  ratelimit.New(),
 	}
 }
 
@@ -60,12 +67,19 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/images", a.listImages)
 	mux.HandleFunc("GET /api/v1/images/{id}", a.getImage)
 	mux.HandleFunc("DELETE /api/v1/images/{id}", a.deleteImage)
+	mux.HandleFunc("POST /api/v1/images/{id}/signed-url", a.createSignedURL)
 	mux.HandleFunc("GET /api/v1/admin/users", a.adminListUsers)
 	mux.HandleFunc("POST /api/v1/admin/users", a.adminCreateUser)
 	mux.HandleFunc("PATCH /api/v1/admin/users/{id}", a.adminUpdateUser)
 	mux.HandleFunc("POST /api/v1/admin/users/{id}/reset-password", a.adminResetPassword)
 	mux.HandleFunc("GET /api/v1/admin/images", a.adminListImages)
 	mux.HandleFunc("DELETE /api/v1/admin/images/{id}", a.adminDeleteImage)
+	mux.HandleFunc("GET /api/v1/admin/settings", a.adminGetSettings)
+	mux.HandleFunc("PATCH /api/v1/admin/settings", a.adminPatchSettings)
+	mux.HandleFunc("GET /api/v1/admin/allowed-domains", a.adminListAllowedDomains)
+	mux.HandleFunc("POST /api/v1/admin/allowed-domains", a.adminCreateAllowedDomain)
+	mux.HandleFunc("PATCH /api/v1/admin/allowed-domains/{id}", a.adminUpdateAllowedDomain)
+	mux.HandleFunc("DELETE /api/v1/admin/allowed-domains/{id}", a.adminDeleteAllowedDomain)
 	mux.HandleFunc("GET /api/v1/admin/audit-logs", a.adminAuditLogs)
 	mux.HandleFunc("GET /i/{id}", a.serveImage)
 	mux.HandleFunc("HEAD /i/{id}", a.serveImage)
@@ -163,7 +177,7 @@ func (a *API) getImage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	image, err := a.images.Get(r.Context(), user.ID, r.PathValue("id"))
+	image, err := a.images.GetForUser(r.Context(), user.ID, r.PathValue("id"), rbac.HasPermission(user.Role, rbac.ImagesManageAll))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			a.writeError(w, r, http.StatusNotFound, "not_found", "Image not found.")
@@ -173,6 +187,53 @@ func (a *API) getImage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.writeJSON(w, r, http.StatusOK, image)
+}
+
+func (a *API) createSignedURL(w http.ResponseWriter, r *http.Request) {
+	user, ok := a.requirePermission(w, r, rbac.ImagesViewOwn)
+	if !ok {
+		return
+	}
+	imageID := r.PathValue("id")
+	manageAll := rbac.HasPermission(user.Role, rbac.ImagesManageAll)
+	if _, err := a.images.GetForUser(r.Context(), user.ID, imageID, manageAll); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			a.writeError(w, r, http.StatusNotFound, "not_found", "Image not found.")
+			return
+		}
+		a.writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.")
+		return
+	}
+	var req struct {
+		Minutes int    `json:"minutes"`
+		Expires string `json:"expires"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
+		a.writeError(w, r, http.StatusBadRequest, "invalid_request", "Invalid request body.")
+		return
+	}
+	expires := time.Now().UTC().Add(time.Hour)
+	if req.Minutes > 0 {
+		expires = time.Now().UTC().Add(time.Duration(req.Minutes) * time.Minute)
+	}
+	if req.Expires != "" {
+		parsed, err := strconv.ParseInt(req.Expires, 10, 64)
+		if err != nil {
+			a.writeError(w, r, http.StatusBadRequest, "invalid_request", "Invalid expiration.")
+			return
+		}
+		expires = time.Unix(parsed, 0).UTC()
+	}
+	url, err := a.authSvc.SignedImageURL(imageID, expires)
+	if err != nil {
+		a.writeError(w, r, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	a.audit(r, &user.ID, "image.signed_url_create", "image", imageID, `{"expires":`+quoteJSON(expires.Format(time.RFC3339))+`}`)
+	a.writeJSON(w, r, http.StatusCreated, map[string]any{
+		"url":        url,
+		"expires_at": expires.Format(time.RFC3339),
+	})
 }
 
 func (a *API) deleteImage(w http.ResponseWriter, r *http.Request) {
@@ -195,7 +256,13 @@ func (a *API) deleteImage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) serveImage(w http.ResponseWriter, r *http.Request) {
-	served, err := a.images.Serve(r.Context(), r.PathValue("id"))
+	imageID := r.PathValue("id")
+	if a.requestBlocked(r) {
+		http.NotFound(w, r)
+		return
+	}
+
+	meta, err := a.images.LookupForServe(r.Context(), imageID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			http.NotFound(w, r)
@@ -210,6 +277,39 @@ func (a *API) serveImage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+
+	accessSettings, err := a.settings.Access(r.Context())
+	if err != nil {
+		a.logger.App().Printf("settings read failed request_id=%s err=%v", middleware.RequestIDFromContext(r.Context()), err)
+		http.NotFound(w, r)
+		return
+	}
+	user := middleware.UserFromRequest(r)
+	if accessSettings.GlobalAccessMode == "private" && !a.canServePrivateImage(r, user, meta) {
+		http.NotFound(w, r)
+		return
+	}
+	refererOK, err := accesscontrol.RefererAllowed(r.Context(), a.db, r.Header.Get("Referer"), accessSettings.NoRefererBehavior)
+	if err != nil {
+		a.logger.App().Printf("referer check failed request_id=%s err=%v", middleware.RequestIDFromContext(r.Context()), err)
+		http.NotFound(w, r)
+		return
+	}
+	if !refererOK {
+		http.NotFound(w, r)
+		return
+	}
+	if user == nil && !a.limiter.Allow(auth.ClientIP(r), accessSettings.AnonymousRateLimit, time.Duration(accessSettings.AnonymousRateWindow)*time.Second) {
+		a.writeError(w, r, http.StatusTooManyRequests, "rate_limited", "Rate limit exceeded.")
+		return
+	}
+
+	served, err := a.images.OpenServed(r.Context(), meta)
+	if err != nil {
+		a.logger.App().Printf("image open failed request_id=%s image_id=%s err=%v", middleware.RequestIDFromContext(r.Context()), imageID, err)
+		http.NotFound(w, r)
+		return
+	}
 	defer served.Reader.Close()
 
 	w.Header().Set("Content-Type", served.ContentType)
@@ -221,6 +321,22 @@ func (a *API) serveImage(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = io.Copy(w, served.Reader)
+}
+
+func (a *API) requestBlocked(r *http.Request) bool {
+	return false
+}
+
+func (a *API) canServePrivateImage(r *http.Request, user *auth.User, meta images.ServeMetadata) bool {
+	if user != nil {
+		if rbac.HasPermission(user.Role, rbac.ImagesManageAll) {
+			return true
+		}
+		if rbac.HasPermission(user.Role, rbac.ImagesViewOwn) && user.ID == meta.UploaderUserID {
+			return true
+		}
+	}
+	return a.authSvc.VerifySignedImageURL(meta.ID, r.URL.Query().Get("expires"), r.URL.Query().Get("sig"), time.Now().UTC())
 }
 
 func (a *API) requirePermission(w http.ResponseWriter, r *http.Request, permission string) (*auth.User, bool) {

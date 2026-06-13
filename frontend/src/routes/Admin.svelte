@@ -1,12 +1,19 @@
 <script>
   import { onMount } from 'svelte';
   import {
+    createAllowedDomain,
     createAdminUser,
+    createSignedURL,
     deleteAdminImage,
+    deleteAllowedDomain,
+    getAdminSettings,
+    listAllowedDomains,
     listAdminImages,
     listAdminUsers,
     listAuditLogs,
     resetAdminPassword,
+    updateAdminSettings,
+    updateAllowedDomain,
     updateAdminUser
   } from '../api/client.js';
   import { t } from '../i18n/index.js';
@@ -23,11 +30,22 @@
   let users = [];
   let images = [];
   let auditLogs = [];
+  let domains = [];
   let error = '';
   let notice = '';
   let loading = true;
   let imageFilters = { uploader: '', mime_type: '', from: '', to: '' };
   let auditFilters = { actor: '', action: '', limit: '100' };
+  let accessSettings = {
+    global_access_mode: 'public',
+    anonymous_rate_limit: 120,
+    anonymous_rate_window: 60,
+    rate_limit_exceeded_behavior: '429',
+    no_referer_behavior: 'allow'
+  };
+  let newDomain = { pattern: '', enabled: true };
+  let signedMinutes = {};
+  let signedLinks = {};
   let newUser = {
     username: '',
     display_name: '',
@@ -47,7 +65,7 @@
     loading = true;
     error = '';
     try {
-      await Promise.all([refreshUsers(), refreshImages(), refreshAudit()]);
+      await Promise.all([refreshUsers(), refreshImages(), refreshAudit(), refreshSettings(), refreshDomains()]);
     } catch (err) {
       error = err.message || t('admin.error');
     } finally {
@@ -68,6 +86,65 @@
   async function refreshAudit() {
     const data = await listAuditLogs(auditFilters);
     auditLogs = data.logs || [];
+  }
+
+  async function refreshSettings() {
+    accessSettings = await getAdminSettings();
+  }
+
+  async function refreshDomains() {
+    const data = await listAllowedDomains();
+    domains = data.domains || [];
+  }
+
+  async function saveSettings() {
+    error = '';
+    notice = '';
+    try {
+      accessSettings = await updateAdminSettings({
+        ...accessSettings,
+        anonymous_rate_limit: Number(accessSettings.anonymous_rate_limit) || 0,
+        anonymous_rate_window: Number(accessSettings.anonymous_rate_window) || 60
+      });
+      notice = t('admin.settingsSaved');
+      await refreshAudit();
+    } catch (err) {
+      error = err.message || t('admin.error');
+    }
+  }
+
+  async function addDomain() {
+    error = '';
+    notice = '';
+    try {
+      await createAllowedDomain(newDomain);
+      newDomain = { pattern: '', enabled: true };
+      notice = t('admin.domainCreated');
+      await refreshDomains();
+      await refreshAudit();
+    } catch (err) {
+      error = err.message || t('admin.error');
+    }
+  }
+
+  async function saveDomain(item) {
+    error = '';
+    notice = '';
+    try {
+      await updateAllowedDomain(item.id, { pattern: item.pattern, enabled: item.enabled });
+      notice = t('admin.domainSaved');
+      await refreshDomains();
+      await refreshAudit();
+    } catch (err) {
+      error = err.message || t('admin.error');
+    }
+  }
+
+  async function removeDomain(item) {
+    if (!confirm(t('admin.deleteDomainConfirm'))) return;
+    await deleteAllowedDomain(item.id);
+    await refreshDomains();
+    await refreshAudit();
   }
 
   async function createUser() {
@@ -128,6 +205,21 @@
     await navigator.clipboard.writeText(url);
   }
 
+  async function createShareLink(image) {
+    error = '';
+    try {
+      const result = await createSignedURL(image.id, signedMinutes[image.id] || 60);
+      signedLinks = { ...signedLinks, [image.id]: result.url };
+      await copy(result.url);
+    } catch (err) {
+      error = err.message || t('admin.error');
+    }
+  }
+
+  function updateSignedMinutes(id, value) {
+    signedMinutes = { ...signedMinutes, [id]: value };
+  }
+
   function canEdit(item) {
     return item.role !== 'super_admin' || canManageSuperAdmin;
   }
@@ -163,6 +255,8 @@
     <div class="tabs" role="tablist">
       <button class:active={tab === 'users'} class="secondary" type="button" on:click={() => (tab = 'users')}>{t('admin.users')}</button>
       <button class:active={tab === 'images'} class="secondary" type="button" on:click={() => (tab = 'images')}>{t('admin.images')}</button>
+      <button class:active={tab === 'settings'} class="secondary" type="button" on:click={() => (tab = 'settings')}>{t('admin.settings')}</button>
+      <button class:active={tab === 'domains'} class="secondary" type="button" on:click={() => (tab = 'domains')}>{t('admin.domains')}</button>
       <button class:active={tab === 'audit'} class="secondary" type="button" on:click={() => (tab = 'audit')}>{t('admin.audit')}</button>
       <button class:active={tab === 'logs'} class="secondary" type="button" on:click={() => (tab = 'logs')}>{t('admin.logs')}</button>
     </div>
@@ -268,10 +362,83 @@
             </div>
             <div class="image-actions">
               <button class="secondary compact" type="button" on:click={() => copy(image.url)}>{t('images.copy')}</button>
+              <input class="compact-input" min="1" max="10080" type="number" value={signedMinutes[image.id] || 60} on:input={(event) => updateSignedMinutes(image.id, event.currentTarget.value)} aria-label={t('images.signedMinutes')} />
+              <button class="secondary compact" type="button" on:click={() => createShareLink(image)}>{t('images.signedUrl')}</button>
               <button class="secondary compact danger" type="button" on:click={() => removeImage(image.id)}>{t('images.delete')}</button>
             </div>
+            {#if signedLinks[image.id]}
+              <input class="signed-output" readonly value={signedLinks[image.id]} on:focus={(event) => event.currentTarget.select()} />
+            {/if}
           </article>
         {/each}
+      </div>
+    {:else if tab === 'settings'}
+      <div class="tool-panel">
+        <div class="section-heading">
+          <h2>{t('admin.accessSettings')}</h2>
+          <button class="secondary" type="button" on:click={refreshSettings}>{t('images.refresh')}</button>
+        </div>
+        <div class="admin-grid">
+          <label>
+            <span>{t('admin.accessMode')}</span>
+            <select bind:value={accessSettings.global_access_mode}>
+              <option value="public">{t('admin.publicMode')}</option>
+              <option value="private">{t('admin.privateMode')}</option>
+            </select>
+          </label>
+          <label>
+            <span>{t('admin.rateLimit')}</span>
+            <input bind:value={accessSettings.anonymous_rate_limit} min="0" type="number" />
+          </label>
+          <label>
+            <span>{t('admin.rateWindow')}</span>
+            <input bind:value={accessSettings.anonymous_rate_window} min="1" type="number" />
+          </label>
+          <label>
+            <span>{t('admin.noReferer')}</span>
+            <select bind:value={accessSettings.no_referer_behavior}>
+              <option value="allow">{t('admin.allow')}</option>
+              <option value="deny">{t('admin.deny')}</option>
+            </select>
+          </label>
+          <button type="button" on:click={saveSettings}>{t('admin.save')}</button>
+        </div>
+      </div>
+    {:else if tab === 'domains'}
+      <div class="tool-panel">
+        <div class="section-heading"><h2>{t('admin.addDomain')}</h2></div>
+        <div class="admin-grid">
+          <input bind:value={newDomain.pattern} placeholder={t('admin.domainPattern')} />
+          <label class="checkbox-row"><input bind:checked={newDomain.enabled} type="checkbox" /> {t('admin.enabled')}</label>
+          <button type="button" on:click={addDomain}>{t('admin.create')}</button>
+        </div>
+      </div>
+      <div class="tool-panel">
+        <div class="section-heading">
+          <h2>{t('admin.domains')}</h2>
+          <button class="secondary" type="button" on:click={refreshDomains}>{t('images.refresh')}</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>{t('admin.domainPattern')}</th>
+              <th>{t('admin.enabled')}</th>
+              <th>{t('admin.actions')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each domains as item}
+              <tr>
+                <td><input bind:value={item.pattern} /></td>
+                <td><input bind:checked={item.enabled} type="checkbox" /></td>
+                <td>
+                  <button class="secondary compact" type="button" on:click={() => saveDomain(item)}>{t('admin.save')}</button>
+                  <button class="secondary compact danger" type="button" on:click={() => removeDomain(item)}>{t('images.delete')}</button>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
       </div>
     {:else if tab === 'audit'}
       <div class="tool-panel">
