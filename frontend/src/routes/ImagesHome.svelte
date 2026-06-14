@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import { Copy, ExternalLink, Link, Trash2 } from '@lucide/svelte';
   import { createSignedURL, deleteImage, listImages, uploadBatch, uploadImage } from '../api/client.js';
   import { t } from '../i18n/index.js';
   import LanguageSwitch from '../components/LanguageSwitch.svelte';
@@ -386,8 +387,8 @@
                   {/if}
                 </div>
                 {#if item.status === 'success'}
-                  <button class="secondary compact" type="button" on:click={() => copy(item.image.url)}>
-                    {t('images.copy')}
+                  <button class="secondary compact icon-button" type="button" on:click={() => copy(item.image.url)} aria-label={t('images.copy')} title={t('images.copy')}>
+                    <Copy size={16} aria-hidden="true" />
                   </button>
                 {/if}
               </li>
@@ -424,12 +425,20 @@
                 <small>{formatDate(image.created_at)} · {formatSize(image.file_size)} · {image.mime_type}</small>
               </div>
               <div class="image-actions">
-                <button class="secondary compact" type="button" on:click={() => copy(image.url)}>{t('images.copy')}</button>
-                <a class="button-link" href={image.url} target="_blank" rel="noreferrer">{t('images.open')}</a>
-                <input class="compact-input" min="1" max="10080" type="number" value={signedMinutes[image.id] || 60} on:input={(event) => updateSignedMinutes(image.id, event.currentTarget.value)} aria-label={t('images.signedMinutes')} />
-                <button class="secondary compact" type="button" on:click={() => createShareLink(image)}>{t('images.signedUrl')}</button>
+                <button class="secondary compact icon-button" type="button" on:click={() => copy(image.url)} aria-label={t('images.copy')} title={t('images.copy')}>
+                  <Copy size={16} aria-hidden="true" />
+                </button>
+                <a class="button-link icon-button" href={image.url} target="_blank" rel="noreferrer" aria-label={t('images.open')} title={t('images.open')}>
+                  <ExternalLink size={16} aria-hidden="true" />
+                </a>
+                <input class="compact-input signed-minutes-input" min="1" max="10080" type="number" value={signedMinutes[image.id] || 60} on:input={(event) => updateSignedMinutes(image.id, event.currentTarget.value)} aria-label={t('images.signedMinutes')} title={t('images.signedMinutes')} />
+                <button class="secondary compact icon-button" type="button" on:click={() => createShareLink(image)} aria-label={t('images.signedUrl')} title={t('images.signedUrl')}>
+                  <Link size={16} aria-hidden="true" />
+                </button>
                 {#if canDelete}
-                  <button class="secondary compact danger" type="button" on:click={() => removeImage(image.id)}>{t('images.delete')}</button>
+                  <button class="secondary compact danger icon-button" type="button" on:click={() => removeImage(image.id)} aria-label={t('images.delete')} title={t('images.delete')}>
+                    <Trash2 size={16} aria-hidden="true" />
+                  </button>
                 {/if}
               </div>
               {#if signedLinks[image.id]}
