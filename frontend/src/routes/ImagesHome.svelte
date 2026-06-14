@@ -341,7 +341,7 @@
 
 <AppShell {user} {permissions} {current} title={t('images.title')} subtitle={t('images.subtitle')} {onLogout} {onNavigate}>
   <section class="workspace-grid">
-    <div class="upload-panel">
+    <div class:upload-panel-sticky={!selectedFiles.length} class="upload-panel">
       <div class="section-heading">
         <h2>{t('upload.title')}</h2>
         <div class="upload-actions">

@@ -620,6 +620,11 @@ select:focus {
   gap: 18px;
 }
 
+.upload-panel.upload-panel-sticky {
+  position: sticky;
+  top: 112px;
+}
+
 .section-heading,
 .selected-bar,
 .image-actions,
@@ -1365,6 +1370,11 @@ small {
 
   .upload-actions {
     justify-content: flex-start;
+  }
+
+  .upload-panel.upload-panel-sticky {
+    position: static;
+    top: auto;
   }
 
   .selected-queue li {
