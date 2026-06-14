@@ -100,7 +100,7 @@
           </button>
           {#if profileOpen}
             <button class="menu-scrim" type="button" aria-label={t('common.close')} on:click={closeProfile}></button>
-            <div class="profile-dropdown" role="menu">
+            <div class="floating-menu profile-dropdown" role="menu">
               <div class="profile-card compact-profile">
                 <strong>{profileName}</strong>
                 <small>@{user.username}</small>

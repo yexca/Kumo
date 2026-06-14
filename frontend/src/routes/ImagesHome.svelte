@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { Copy, ExternalLink, Link, Trash2 } from '@lucide/svelte';
   import { createSignedURL, deleteImage, listImages, uploadBatch, uploadImage } from '../api/client.js';
   import { t } from '../i18n/index.js';
@@ -25,28 +25,40 @@
   let signedLinks = {};
   let previewImage = null;
   let previewZoomed = false;
+  let selectionCount = 0;
 
   $: canUpload = permissions.includes('images.upload');
   $: canDelete = permissions.includes('images.delete_own');
+  $: markedCount = selectedFiles.filter((item) => item.marked).length;
+  $: allMarked = selectedFiles.length > 0 && markedCount === selectedFiles.length;
 
   onMount(() => {
     refreshRecent();
   });
 
+  onDestroy(() => {
+    revokePreviews(selectedFiles);
+  });
+
   function chooseFiles(event) {
-    setSelected(event.currentTarget.files);
+    appendSelected(event.currentTarget.files);
     event.currentTarget.value = '';
   }
 
-  function setSelected(fileList) {
-    selectedFiles = filesToSelection(fileList);
+  function appendSelected(fileList) {
+    const items = filesToSelection(fileList);
+    if (!items.length) return;
+    selectedFiles = [...selectedFiles, ...items];
     notice = '';
   }
 
   function filesToSelection(fileList) {
     return Array.from(fileList || []).map((file) => ({
+      id: `selection-${selectionCount++}`,
       file,
-      relativePath: file.webkitRelativePath || ''
+      relativePath: file.webkitRelativePath || '',
+      previewUrl: file.type.startsWith('image/') ? URL.createObjectURL(file) : '',
+      marked: false
     }));
   }
 
@@ -55,8 +67,21 @@
     dragActive = false;
     if (!canUpload) return;
     const files = await filesFromDrop(event.dataTransfer);
-    selectedFiles = files.length ? files : filesToSelection(event.dataTransfer.files);
+    const items = files.length ? hydrateSelections(files) : filesToSelection(event.dataTransfer.files);
+    if (items.length) {
+      selectedFiles = [...selectedFiles, ...items];
+    }
     notice = '';
+  }
+
+  function hydrateSelections(items) {
+    return items.map((item) => ({
+      id: `selection-${selectionCount++}`,
+      file: item.file,
+      relativePath: item.relativePath || '',
+      previewUrl: item.file.type.startsWith('image/') ? URL.createObjectURL(item.file) : '',
+      marked: false
+    }));
   }
 
   async function filesFromDrop(dataTransfer) {
@@ -151,7 +176,7 @@
       }
       recentImages = mergeRecentUploads(uploadedImages, recentImages);
       void refreshRecent();
-      selectedFiles = [];
+      clearSelectedFiles();
     } catch (err) {
       notice = errorText(err.code, err.message);
     } finally {
@@ -214,6 +239,38 @@
   function handlePreviewKeydown(event) {
     if (!previewImage) return;
     if (event.key === 'Escape') closePreview();
+  }
+
+  function toggleMarked(id) {
+    selectedFiles = selectedFiles.map((item) => (item.id === id ? { ...item, marked: !item.marked } : item));
+  }
+
+  function toggleAllMarked(event) {
+    const next = event.currentTarget.checked;
+    selectedFiles = selectedFiles.map((item) => ({ ...item, marked: next }));
+  }
+
+  function removeSelectedFile(id) {
+    const removed = selectedFiles.find((item) => item.id === id);
+    if (removed) revokePreviews([removed]);
+    selectedFiles = selectedFiles.filter((item) => item.id !== id);
+  }
+
+  function removeMarkedFiles() {
+    const removed = selectedFiles.filter((item) => item.marked);
+    revokePreviews(removed);
+    selectedFiles = selectedFiles.filter((item) => !item.marked);
+  }
+
+  function clearSelectedFiles() {
+    revokePreviews(selectedFiles);
+    selectedFiles = [];
+  }
+
+  function revokePreviews(items) {
+    for (const item of items) {
+      if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    }
   }
 
   function errorText(code, fallback) {
@@ -334,16 +391,51 @@
 
       {#if selectedFiles.length}
         <div class="selected-bar">
-          <span>{selectedFiles.length} {t('upload.selected')}</span>
-          <button type="button" disabled={uploading} on:click={submitUpload}>
-            {uploading ? t('upload.uploading') : t('upload.submit')}
-          </button>
+          <div class="queue-summary">
+            <span>{selectedFiles.length} {t('upload.selected')}</span>
+            <label class="queue-select-all">
+              <input type="checkbox" checked={allMarked} on:change={toggleAllMarked} />
+              <span>{allMarked ? t('upload.deselectAll') : t('upload.selectAll')}</span>
+            </label>
+          </div>
+          <div class="queue-actions">
+            <button class="secondary compact danger" type="button" disabled={!markedCount || uploading} on:click={removeMarkedFiles}>
+              {t('upload.removeSelected')}
+            </button>
+            <button class="secondary compact" type="button" disabled={uploading} on:click={clearSelectedFiles}>
+              {t('upload.clearQueue')}
+            </button>
+            <button type="button" disabled={uploading} on:click={submitUpload}>
+              {uploading ? t('upload.uploading') : t('upload.submit')}
+            </button>
+          </div>
         </div>
-        <ul class="selected-list" aria-label={t('upload.selectedFiles')}>
-          {#each selectedFiles as item}
-            <li>
-              <span>{fileLabel(item)}</span>
-              <small>{formatSize(item.file.size)}</small>
+        <ul class="selected-queue" aria-label={t('upload.selectedFiles')}>
+          {#each selectedFiles as item (item.id)}
+            <li class:marked={item.marked}>
+              <label class="queue-check">
+                <input type="checkbox" checked={item.marked} on:change={() => toggleMarked(item.id)} />
+                <span class="visually-hidden">{fileLabel(item)}</span>
+              </label>
+              <div class="queue-preview">
+                {#if item.previewUrl}
+                  <img src={item.previewUrl} alt={item.file.name} />
+                {/if}
+              </div>
+              <div class="queue-meta">
+                <strong>{fileLabel(item)}</strong>
+                <small>{formatSize(item.file.size)}{#if item.file.type} &middot; {item.file.type}{/if}</small>
+              </div>
+              <button
+                class="secondary compact danger icon-button"
+                type="button"
+                aria-label={t('upload.removeFile')}
+                title={t('upload.removeFile')}
+                disabled={uploading}
+                on:click={() => removeSelectedFile(item.id)}
+              >
+                <Trash2 size={16} aria-hidden="true" />
+              </button>
             </li>
           {/each}
         </ul>
