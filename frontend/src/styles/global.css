@@ -623,6 +623,7 @@ select:focus {
 .upload-panel.upload-panel-sticky {
   position: sticky;
   top: 112px;
+  align-self: start;
 }
 
 .section-heading,
@@ -845,6 +846,12 @@ small {
   border-radius: 8px;
   padding: 10px 12px;
   background: var(--surface);
+}
+
+.selected-queue-wrap {
+  max-height: min(42vh, 420px);
+  overflow-y: auto;
+  padding-right: 4px;
 }
 
 .selected-queue {
@@ -1375,6 +1382,12 @@ small {
   .upload-panel.upload-panel-sticky {
     position: static;
     top: auto;
+  }
+
+  .selected-queue-wrap {
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
   }
 
   .selected-queue li {

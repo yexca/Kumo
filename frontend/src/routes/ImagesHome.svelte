@@ -341,7 +341,7 @@
 
 <AppShell {user} {permissions} {current} title={t('images.title')} subtitle={t('images.subtitle')} {onLogout} {onNavigate}>
   <section class="workspace-grid">
-    <div class:upload-panel-sticky={!selectedFiles.length} class="upload-panel">
+    <div class="upload-panel upload-panel-sticky">
       <div class="section-heading">
         <h2>{t('upload.title')}</h2>
         <div class="upload-actions">
@@ -410,7 +410,8 @@
             </button>
           </div>
         </div>
-        <ul class="selected-queue" aria-label={t('upload.selectedFiles')}>
+        <div class="selected-queue-wrap">
+          <ul class="selected-queue" aria-label={t('upload.selectedFiles')}>
           {#each selectedFiles as item (item.id)}
             <li class:marked={item.marked}>
               <label class="queue-check">
@@ -438,7 +439,8 @@
               </button>
             </li>
           {/each}
-        </ul>
+          </ul>
+        </div>
       {/if}
 
       {#if notice}
