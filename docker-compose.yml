@@ -21,7 +21,7 @@ services:
       APP_DEFAULT_LOCALE: ${APP_DEFAULT_LOCALE:-en}
     volumes:
       - app_data:/app/data
-      - app_uploads:/app/uploads
+      - ./data/uploads:/app/uploads
       - app_logs:/app/logs
       - app_config:/app/config
     expose:
@@ -40,6 +40,5 @@ services:
 
 volumes:
   app_data:
-  app_uploads:
   app_logs:
   app_config:

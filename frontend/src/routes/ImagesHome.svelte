@@ -39,17 +39,81 @@
   }
 
   function setSelected(fileList) {
-    selectedFiles = Array.from(fileList || []).map((file) => ({
-      file,
-      relativePath: file.webkitRelativePath || ''
-    }));
+    selectedFiles = filesToSelection(fileList);
     notice = '';
   }
 
-  function dropFiles(event) {
+  function filesToSelection(fileList) {
+    return Array.from(fileList || []).map((file) => ({
+      file,
+      relativePath: file.webkitRelativePath || ''
+    }));
+  }
+
+  async function dropFiles(event) {
     event.preventDefault();
     dragActive = false;
-    setSelected(event.dataTransfer.files);
+    if (!canUpload) return;
+    const files = await filesFromDrop(event.dataTransfer);
+    selectedFiles = files.length ? files : filesToSelection(event.dataTransfer.files);
+    notice = '';
+  }
+
+  async function filesFromDrop(dataTransfer) {
+    const items = Array.from(dataTransfer?.items || []);
+    if (!items.length || typeof items[0].webkitGetAsEntry !== 'function') {
+      return [];
+    }
+    const collected = [];
+    for (const item of items) {
+      if (item.kind !== 'file') continue;
+      const entry = item.webkitGetAsEntry();
+      if (entry) {
+        collected.push(...(await filesFromEntry(entry, '')));
+      }
+    }
+    return collected;
+  }
+
+  async function filesFromEntry(entry, parentPath) {
+    if (entry.isFile) {
+      const file = await fileFromEntry(entry);
+      return [
+        {
+          file,
+          relativePath: parentPath ? `${parentPath}/${file.name}` : file.name
+        }
+      ];
+    }
+    if (!entry.isDirectory) return [];
+    const directoryPath = parentPath ? `${parentPath}/${entry.name}` : entry.name;
+    const entries = await readDirectoryEntries(entry);
+    const files = await Promise.all(entries.map((child) => filesFromEntry(child, directoryPath)));
+    return files.flat();
+  }
+
+  function fileFromEntry(entry) {
+    return new Promise((resolve, reject) => {
+      entry.file(resolve, reject);
+    });
+  }
+
+  function readDirectoryEntries(entry) {
+    const reader = entry.createReader();
+    const entries = [];
+    return new Promise((resolve, reject) => {
+      function readBatch() {
+        reader.readEntries((batch) => {
+          if (!batch.length) {
+            resolve(entries);
+            return;
+          }
+          entries.push(...batch);
+          readBatch();
+        }, reject);
+      }
+      readBatch();
+    });
   }
 
   function activateDropzone(event) {

@@ -6,6 +6,7 @@ dist/
 
 *.log
 tmp/
+data/
 
 .env
 

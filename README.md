@@ -12,7 +12,7 @@ block rules, audit logs, and English / Simplified Chinese UI text.
 - Public image URLs in the `/i/{id}` format.
 - Private mode with authenticated access and expiring signed URLs.
 - SQLite database with plain SQL migrations.
-- Local filesystem storage using persistent Docker volumes.
+- Local filesystem storage with uploads mounted under `data/uploads`.
 - Roles for Super Admin, Admin, Uploader, Read-only, and Disabled users.
 - Admin pages for users, images, settings, allowed referer domains, block rules,
   logs, and audit records.
@@ -61,12 +61,12 @@ Docker Compose starts two services:
   publishes host port `7651`.
 - `backend`: runs the Go API on Docker-internal port `8080`.
 
-Persistent volumes:
+Persistent storage:
 
-| Volume | Container path | Purpose |
+| Host path or volume | Container path | Purpose |
 | --- | --- | --- |
 | `app_data` | `/app/data` | SQLite database at `/app/data/app.db` |
-| `app_uploads` | `/app/uploads` | Uploaded image files |
+| `./data/uploads` | `/app/uploads` | Uploaded image files |
 | `app_logs` | `/app/logs` | Daily app, auth, upload, audit, blocked, and optional access logs |
 | `app_config` | `/app/config` | Runtime config directory |
 
@@ -273,10 +273,10 @@ HEAD   /i/{id}
 
 ## Backup And Restore
 
-Back up these Docker volumes:
+Back up these persistent locations:
 
 - `app_data`
-- `app_uploads`
+- `data/uploads`
 - `app_logs`
 - `app_config`
 
@@ -286,9 +286,9 @@ For a simple cold backup, stop the stack first:
 docker compose down
 ```
 
-Then archive the Docker volume data using your normal server backup tooling.
-The most important files are the SQLite database under `/app/data/app.db` and
-the upload tree under `/app/uploads`.
+Then archive the Docker volume data and local upload directory using your
+normal server backup tooling. The most important files are the SQLite database
+under `/app/data/app.db` and the upload tree under `data/uploads`.
 
 ## Updating
 

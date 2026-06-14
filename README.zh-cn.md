@@ -9,7 +9,7 @@ Image Host 是一个面向小团队的轻量自托管图床服务。它提供网
 - 图片公开地址使用 `/i/{id}` 格式，不暴露真实存储路径。
 - 支持公开模式和私有模式；私有模式可通过登录会话、API Token 或限时签名链接访问。
 - 使用 SQLite 数据库和普通 SQL 迁移。
-- 使用 Docker 持久卷保存数据库、上传文件、日志和运行配置。
+- 使用 Docker 保存数据库、日志和运行配置，上传文件挂载到 `data/uploads`。
 - 支持 Super Admin、Admin、Uploader、Read-only、Disabled 用户角色。
 - 管理后台包含用户、图片、系统设置、允许来源域名、拦截规则、日志和审计记录。
 - 上传前校验图片签名、文件名、路径穿越、SVG 策略和可执行文件特征。
@@ -57,7 +57,7 @@ Docker Compose 会启动两个服务：
 | 卷名 | 容器路径 | 用途 |
 | --- | --- | --- |
 | `app_data` | `/app/data` | SQLite 数据库，路径为 `/app/data/app.db` |
-| `app_uploads` | `/app/uploads` | 上传后的图片文件 |
+| `data/uploads` | `/app/uploads` | 上传后的图片文件 |
 | `app_logs` | `/app/logs` | 按天写入的应用、认证、上传、审计、拦截和可选访问日志 |
 | `app_config` | `/app/config` | 运行时配置目录 |
 
@@ -261,7 +261,7 @@ HEAD   /i/{id}
 请备份这些 Docker 卷：
 
 - `app_data`
-- `app_uploads`
+- `data/uploads`
 - `app_logs`
 - `app_config`
 
@@ -271,7 +271,7 @@ HEAD   /i/{id}
 docker compose down
 ```
 
-然后用服务器上的常规备份工具归档 Docker 卷数据。最重要的是 `/app/data/app.db` 下的 SQLite 数据库和 `/app/uploads` 下的上传文件树。
+然后用服务器上的常规备份工具归档 Docker 卷数据和本地上传目录。最重要的是 `/app/data/app.db` 下的 SQLite 数据库和 `data/uploads` 下的上传文件树。
 
 ## 更新
 
