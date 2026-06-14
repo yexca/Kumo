@@ -37,6 +37,7 @@
     "title": "Images",
     "subtitle": "Upload, browse, and manage your library.",
     "library": "Library",
+    "browse": "Browse",
     "emptyLibrary": "No images yet.",
     "emptyRecent": "No recent uploads yet.",
     "recentUploads": "Recent uploads",

@@ -147,6 +147,10 @@
     const folderCount = (bucket.folder_groups || []).reduce((total, group) => total + (group.image_count || group.images?.length || 0), 0);
     return folderCount + (bucket.loose_images || []).length;
   }
+
+  function previewImages(group) {
+    return sortedFolderImages(group).slice(0, 4);
+  }
 </script>
 
 <svelte:window on:keydown={handlePreviewKeydown} />
@@ -154,7 +158,7 @@
 <AppShell {user} {permissions} {current} title={t('images.library')} subtitle={t('images.subtitle')} {onLogout} {onNavigate}>
   <section class="workspace-grid single-column">
     <div class="section-heading">
-      <h2>{t('images.library')}</h2>
+      <h2>{t('images.browse')}</h2>
       <div class="toolbar-actions">
         <select bind:value={groupScale} aria-label={t('images.groupScale')} on:change={(event) => changeScale(event.currentTarget.value)}>
           <option value="day">{t('images.scaleDay')}</option>
@@ -194,13 +198,20 @@
               <div class="folder-list">
                 {#each bucket.folder_groups as group}
                   <section class="folder-row">
-                    <div class="group-heading">
+                    <div class="folder-summary-row">
                       <button class="folder-toggle" type="button" on:click={() => toggleFolder(group.group_id)} aria-expanded={!!expandedFolders[group.group_id]}>
                         <span>{expandedFolders[group.group_id] ? '-' : '+'}</span>
                         <strong>{group.display_name}</strong>
-                      </button>
-                      <div class="folder-controls">
                         <small>{group.image_count || group.images.length} {t('images.items')}</small>
+                      </button>
+                      <div class="folder-preview-strip" aria-label={`${group.display_name} ${t('images.preview')}`}>
+                        {#each previewImages(group) as image}
+                          <button class="folder-preview-thumb" type="button" on:click={() => openPreview(image)} aria-label={`${t('images.preview')}: ${image.original_filename}`}>
+                            <img src={image.url} alt={image.original_filename} loading="lazy" />
+                          </button>
+                        {/each}
+                      </div>
+                      <div class="folder-controls">
                         <select value={folderSort(group)} aria-label={t('images.folderSort')} on:change={(event) => changeFolderSort(group.group_id, event.currentTarget.value)}>
                           <option value="filename_asc">{t('images.sortFilename')}</option>
                           <option value="created_desc">{t('images.sortNewest')}</option>

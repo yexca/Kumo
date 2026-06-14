@@ -37,6 +37,7 @@
     "title": "图片",
     "subtitle": "上传、浏览和管理你的图库。",
     "library": "图库",
+    "browse": "浏览",
     "emptyLibrary": "还没有图片。",
     "emptyRecent": "还没有最近上传。",
     "recentUploads": "最近上传",

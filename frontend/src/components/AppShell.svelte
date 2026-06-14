@@ -1,4 +1,5 @@
 <script>
+  import { Images, KeyRound, Shield, Upload } from '@lucide/svelte';
   import { t } from '../i18n/index.js';
   import LanguageSwitch from './LanguageSwitch.svelte';
   import ThemeSwitch from './ThemeSwitch.svelte';
@@ -28,32 +29,24 @@
 
     <nav class="side-nav" aria-label={t('nav.label')}>
       <button class:active={navClass('upload')} class="nav-item" type="button" on:click={() => onNavigate('upload')}>
+        <Upload size={17} aria-hidden="true" />
         <span>{t('nav.upload')}</span>
       </button>
       <button class:active={navClass('library')} class="nav-item" type="button" on:click={() => onNavigate('library')}>
+        <Images size={17} aria-hidden="true" />
         <span>{t('nav.library')}</span>
       </button>
       <button class:active={navClass('tokens')} class="nav-item" type="button" on:click={() => onNavigate('tokens')}>
+        <KeyRound size={17} aria-hidden="true" />
         <span>{t('nav.tokens')}</span>
       </button>
       {#if canAdmin}
         <button class:active={navClass('admin')} class="nav-item" type="button" on:click={() => onNavigate('admin')}>
+          <Shield size={17} aria-hidden="true" />
           <span>{t('nav.admin')}</span>
         </button>
       {/if}
     </nav>
-
-    <div class="sidebar-footer">
-      <div class="profile-card">
-        <strong>{user.display_name || user.username}</strong>
-        <small>{t('images.role')}: {user.role}</small>
-      </div>
-      <div class="utility-row">
-        <ThemeSwitch />
-        <LanguageSwitch />
-      </div>
-      <button class="secondary signout-button" type="button" on:click={onLogout}>{t('images.logout')}</button>
-    </div>
   </aside>
 
   <section class="app-main">
@@ -61,6 +54,15 @@
       <div>
         <p class="eyebrow">{subtitle}</p>
         <h2>{title}</h2>
+      </div>
+      <div class="header-tools">
+        <div class="profile-card compact-profile">
+          <strong>{user.display_name || user.username}</strong>
+          <small>{t('images.role')}: {user.role}</small>
+        </div>
+        <ThemeSwitch />
+        <LanguageSwitch />
+        <button class="secondary signout-button" type="button" on:click={onLogout}>{t('images.logout')}</button>
       </div>
     </header>
 
