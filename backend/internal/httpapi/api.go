@@ -203,16 +203,17 @@ func (a *API) library(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result, err := a.images.Library(r.Context(), images.LibraryOptions{
-		UserID:     user.ID,
-		ManageAll:  rbac.HasPermission(user.Role, rbac.ImagesManageAll),
-		GroupLimit: parseLimit(r.URL.Query().Get("limit"), 50, 200),
-		ImageSort:  r.URL.Query().Get("image_sort"),
+		UserID:          user.ID,
+		ManageAll:       rbac.HasPermission(user.Role, rbac.ImagesManageAll),
+		GroupLimit:      parseLimit(r.URL.Query().Get("limit"), 50, 200),
+		GroupScale:      r.URL.Query().Get("group_scale"),
+		FolderImageSort: r.URL.Query().Get("folder_image_sort"),
 	})
 	if err != nil {
 		a.writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.")
 		return
 	}
-	a.writeJSON(w, r, http.StatusOK, map[string]any{"groups": result})
+	a.writeJSON(w, r, http.StatusOK, map[string]any{"buckets": result})
 }
 
 func (a *API) getImage(w http.ResponseWriter, r *http.Request) {

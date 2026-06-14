@@ -90,10 +90,11 @@ type BatchOptions struct {
 }
 
 type LibraryOptions struct {
-	UserID     string
-	ManageAll  bool
-	GroupLimit int
-	ImageSort  string
+	UserID          string
+	ManageAll       bool
+	GroupLimit      int
+	GroupScale      string
+	FolderImageSort string
 }
 
 type LibraryGroup struct {
@@ -101,8 +102,19 @@ type LibraryGroup struct {
 	GroupType   string  `json:"group_type"`
 	DisplayName string  `json:"display_name"`
 	CreatedAt   string  `json:"created_at"`
+	DefaultSort string  `json:"default_sort"`
 	Sort        string  `json:"sort"`
+	ImageCount  int     `json:"image_count"`
 	Images      []Image `json:"images"`
+}
+
+type LibraryBucket struct {
+	BucketID     string         `json:"bucket_id"`
+	BucketType   string         `json:"bucket_type"`
+	DisplayName  string         `json:"display_name"`
+	StartAt      string         `json:"start_at"`
+	FolderGroups []LibraryGroup `json:"folder_groups"`
+	LooseImages  []Image        `json:"loose_images"`
 }
 
 type ServedImage struct {
@@ -338,28 +350,78 @@ func (s *Service) ListWithOptions(ctx context.Context, opts ListOptions) ([]Imag
 	return scanImages(rows, s.cfg.PublicBaseURL)
 }
 
-func (s *Service) Library(ctx context.Context, opts LibraryOptions) ([]LibraryGroup, error) {
+func (s *Service) Library(ctx context.Context, opts LibraryOptions) ([]LibraryBucket, error) {
 	groupLimit := opts.GroupLimit
 	if groupLimit <= 0 || groupLimit > 200 {
 		groupLimit = 50
 	}
-	where := []string{"1 = 1"}
+	scale := normalizeLibraryScale(opts.GroupScale)
+	bucketExpr := "substr(i.created_at, 1, 10)"
+	if scale == "month" {
+		bucketExpr = "substr(i.created_at, 1, 7)"
+	}
+	where := []string{"i.deleted_at IS NULL"}
 	args := []any{}
 	if !opts.ManageAll {
-		where = append(where, "b.uploader_user_id = ?")
+		where = append(where, "i.uploader_user_id = ?")
 		args = append(args, opts.UserID)
 	}
 	args = append(args, groupLimit)
-	rows, err := s.db.QueryContext(ctx, `SELECT b.id, b.upload_kind, COALESCE(b.display_name, ''), b.created_at
-		FROM upload_batches b
+	rows, err := s.db.QueryContext(ctx, `SELECT `+bucketExpr+` AS bucket_key, MIN(i.created_at) AS start_at
+		FROM images i
 		WHERE `+strings.Join(where, " AND ")+`
-			AND EXISTS (
-				SELECT 1 FROM upload_batch_items bi
-				JOIN images i ON i.id = bi.image_id
-				WHERE bi.batch_id = b.id AND i.deleted_at IS NULL
-			)
-		ORDER BY b.created_at DESC
+		GROUP BY bucket_key
+		ORDER BY bucket_key DESC
 		LIMIT ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	buckets := []LibraryBucket{}
+	for rows.Next() {
+		var bucketKey, startAt string
+		if err := rows.Scan(&bucketKey, &startAt); err != nil {
+			return nil, err
+		}
+		bucket := LibraryBucket{
+			BucketID:    scale + "-" + bucketKey,
+			BucketType:  scale,
+			DisplayName: bucketKey,
+			StartAt:     bucketStartAt(scale, bucketKey, startAt),
+		}
+		folderGroups, err := s.libraryFolderGroups(ctx, opts, scale, bucketKey)
+		if err != nil {
+			return nil, err
+		}
+		looseImages, err := s.libraryLooseImages(ctx, opts, scale, bucketKey)
+		if err != nil {
+			return nil, err
+		}
+		bucket.FolderGroups = folderGroups
+		bucket.LooseImages = looseImages
+		buckets = append(buckets, bucket)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return buckets, nil
+}
+
+func (s *Service) libraryFolderGroups(ctx context.Context, opts LibraryOptions, scale, bucketKey string) ([]LibraryGroup, error) {
+	where := []string{"b.upload_kind = 'folder'", "i.deleted_at IS NULL", bucketFilter("i.created_at", scale)}
+	args := []any{bucketKey}
+	if !opts.ManageAll {
+		where = append(where, "i.uploader_user_id = ?")
+		args = append(args, opts.UserID)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT b.id, COALESCE(b.display_name, ''), b.created_at, COUNT(i.id)
+		FROM upload_batches b
+		JOIN upload_batch_items bi ON bi.batch_id = b.id
+		JOIN images i ON i.id = bi.image_id
+		WHERE `+strings.Join(where, " AND ")+`
+		GROUP BY b.id, b.display_name, b.created_at
+		ORDER BY b.created_at DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -367,22 +429,25 @@ func (s *Service) Library(ctx context.Context, opts LibraryOptions) ([]LibraryGr
 
 	groups := []LibraryGroup{}
 	for rows.Next() {
-		var group LibraryGroup
-		if err := rows.Scan(&group.GroupID, &group.GroupType, &group.DisplayName, &group.CreatedAt); err != nil {
-			return nil, err
+		group := LibraryGroup{
+			GroupType:   "folder",
+			DefaultSort: "filename_asc",
+			Sort:        normalizeFolderImageSort(opts.FolderImageSort),
 		}
-		if group.GroupType == "" {
-			group.GroupType = "multi"
+		if err := rows.Scan(&group.GroupID, &group.DisplayName, &group.CreatedAt, &group.ImageCount); err != nil {
+			return nil, err
 		}
 		if group.DisplayName == "" {
 			group.DisplayName = fallbackBatchName(group.GroupType, group.CreatedAt)
 		}
-		group.Sort = normalizeImageSort(opts.ImageSort, group.GroupType)
 		images, err := s.libraryImages(ctx, opts, group.GroupID, group.Sort)
 		if err != nil {
 			return nil, err
 		}
 		group.Images = images
+		if group.ImageCount == 0 {
+			group.ImageCount = len(images)
+		}
 		groups = append(groups, group)
 	}
 	if err := rows.Err(); err != nil {
@@ -408,6 +473,30 @@ func (s *Service) libraryImages(ctx context.Context, opts LibraryOptions, batchI
 		LEFT JOIN users u ON u.id = i.uploader_user_id
 		WHERE `+strings.Join(where, " AND ")+`
 		ORDER BY `+orderBy, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanImages(rows, s.cfg.PublicBaseURL)
+}
+
+func (s *Service) libraryLooseImages(ctx context.Context, opts LibraryOptions, scale, bucketKey string) ([]Image, error) {
+	where := []string{"i.deleted_at IS NULL", bucketFilter("i.created_at", scale)}
+	args := []any{bucketKey}
+	if !opts.ManageAll {
+		where = append(where, "i.uploader_user_id = ?")
+		args = append(args, opts.UserID)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT i.id, i.uploader_user_id, COALESCE(u.username, ''), i.original_filename, i.stored_filename, i.url_path, i.mime_type, i.extension, i.file_size, i.width, i.height, i.sha256, i.created_at
+		FROM images i
+		LEFT JOIN users u ON u.id = i.uploader_user_id
+		WHERE `+strings.Join(where, " AND ")+`
+			AND NOT EXISTS (
+				SELECT 1 FROM upload_batch_items bi
+				JOIN upload_batches b ON b.id = bi.batch_id
+				WHERE bi.image_id = i.id AND b.upload_kind = 'folder'
+			)
+		ORDER BY i.created_at DESC`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -641,7 +730,7 @@ func batchDisplayName(kind, folderName string, createdAt time.Time) string {
 	if folderName == "" {
 		folderName = "folder"
 	}
-	return folderName + "-" + createdAt.Format("20060102150405")
+	return folderName + "_" + createdAt.Format("20060102150405")
 }
 
 func timestampSuffix(createdAt string) string {
@@ -674,6 +763,40 @@ func normalizeImageSort(sort, groupType string) string {
 		return "filename_asc"
 	}
 	return "created_desc"
+}
+
+func normalizeFolderImageSort(sort string) string {
+	if sort == "created_desc" {
+		return "created_desc"
+	}
+	return "filename_asc"
+}
+
+func normalizeLibraryScale(scale string) string {
+	if scale == "month" {
+		return "month"
+	}
+	return "day"
+}
+
+func bucketFilter(column, scale string) string {
+	if scale == "month" {
+		return "substr(" + column + ", 1, 7) = ?"
+	}
+	return "substr(" + column + ", 1, 10) = ?"
+}
+
+func bucketStartAt(scale, bucketKey, fallback string) string {
+	if scale == "month" {
+		if parsed, err := time.Parse("2006-01", bucketKey); err == nil {
+			return parsed.UTC().Format(time.RFC3339)
+		}
+		return fallback
+	}
+	if parsed, err := time.Parse("2006-01-02", bucketKey); err == nil {
+		return parsed.UTC().Format(time.RFC3339)
+	}
+	return fallback
 }
 
 func copyWithContext(ctx context.Context, w io.Writer, r io.Reader) (int64, error) {

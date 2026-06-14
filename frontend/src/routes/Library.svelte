@@ -10,10 +10,13 @@
   export let onLogout;
   export let onNavigate;
 
-  let groups = [];
+  let buckets = [];
   let loading = true;
   let error = '';
-  let imageSort = 'created_desc';
+  let groupScale = 'day';
+  let globalFolderSort = '';
+  let folderSorts = {};
+  let expandedFolders = {};
   let signedMinutes = {};
   let signedLinks = {};
   let previewImage = null;
@@ -28,8 +31,12 @@
     loading = true;
     error = '';
     try {
-      const data = await listLibrary({ limit: 50, image_sort: imageSort });
-      groups = data.groups || [];
+      const data = await listLibrary({
+        limit: 50,
+        group_scale: groupScale,
+        folder_image_sort: globalFolderSort
+      });
+      buckets = data.buckets || [];
     } catch (err) {
       error = err.message || t('images.libraryError');
     } finally {
@@ -37,9 +44,41 @@
     }
   }
 
-  async function changeSort(value) {
-    imageSort = value;
+  async function changeScale(value) {
+    groupScale = value;
+    expandedFolders = {};
+    folderSorts = {};
     await refreshLibrary();
+  }
+
+  async function changeGlobalFolderSort(value) {
+    globalFolderSort = value;
+    folderSorts = {};
+    await refreshLibrary();
+  }
+
+  function toggleFolder(groupId) {
+    expandedFolders = { ...expandedFolders, [groupId]: !expandedFolders[groupId] };
+  }
+
+  function changeFolderSort(groupId, value) {
+    folderSorts = { ...folderSorts, [groupId]: value };
+  }
+
+  function folderSort(group) {
+    return folderSorts[group.group_id] || group.sort || group.default_sort || 'filename_asc';
+  }
+
+  function sortedFolderImages(group) {
+    const images = [...(group.images || [])];
+    if (folderSort(group) === 'created_desc') {
+      return images.sort((left, right) => new Date(right.created_at) - new Date(left.created_at));
+    }
+    return images.sort((left, right) => {
+      const nameOrder = left.original_filename.localeCompare(right.original_filename, undefined, { sensitivity: 'base' });
+      if (nameOrder !== 0) return nameOrder;
+      return new Date(right.created_at) - new Date(left.created_at);
+    });
   }
 
   async function copy(url) {
@@ -99,6 +138,15 @@
       timeStyle: 'short'
     }).format(new Date(value));
   }
+
+  function sortLabel(value) {
+    return value === 'created_desc' ? t('images.sortNewest') : t('images.sortFilename');
+  }
+
+  function bucketCount(bucket) {
+    const folderCount = (bucket.folder_groups || []).reduce((total, group) => total + (group.image_count || group.images?.length || 0), 0);
+    return folderCount + (bucket.loose_images || []).length;
+  }
 </script>
 
 <svelte:window on:keydown={handlePreviewKeydown} />
@@ -126,9 +174,14 @@
     <div class="section-heading">
       <h2>{t('images.library')}</h2>
       <div class="toolbar-actions">
-        <select bind:value={imageSort} aria-label={t('images.groupSort')} on:change={(event) => changeSort(event.currentTarget.value)}>
-          <option value="created_desc">{t('images.sortNewest')}</option>
+        <select bind:value={groupScale} aria-label={t('images.groupScale')} on:change={(event) => changeScale(event.currentTarget.value)}>
+          <option value="day">{t('images.scaleDay')}</option>
+          <option value="month">{t('images.scaleMonth')}</option>
+        </select>
+        <select bind:value={globalFolderSort} aria-label={t('images.folderSort')} on:change={(event) => changeGlobalFolderSort(event.currentTarget.value)}>
+          <option value="">{t('images.sortFolderDefault')}</option>
           <option value="filename_asc">{t('images.sortFilename')}</option>
+          <option value="created_desc">{t('images.sortNewest')}</option>
         </select>
         <button class="secondary" type="button" on:click={refreshLibrary}>{t('images.refresh')}</button>
       </div>
@@ -141,44 +194,104 @@
       </div>
     {:else if error}
       <p class="form-error" role="alert">{error}</p>
-    {:else if groups.length === 0}
+    {:else if buckets.length === 0}
       <p class="muted">{t('images.emptyLibrary')}</p>
     {:else}
       <div class="library-groups">
-        {#each groups as group}
+        {#each buckets as bucket}
           <section class="library-group">
-            <div class="group-heading">
+            <div class="group-heading bucket-heading">
               <div>
-                <h3>{group.display_name}</h3>
-                <small>{formatDate(group.created_at)} · {group.images.length} {t('images.items')}</small>
+                <h3>{bucket.display_name}</h3>
+                <small>{bucketCount(bucket)} {t('images.items')}</small>
               </div>
-              <span class="status-pill">{group.sort === 'filename_asc' ? t('images.sortFilename') : t('images.sortNewest')}</span>
+              <span class="status-pill">{bucket.bucket_type === 'month' ? t('images.scaleMonth') : t('images.scaleDay')}</span>
             </div>
-            <div class="image-grid">
-              {#each group.images as image}
-                <article class="image-card">
-                  <button class="image-preview-button" type="button" on:click={() => openPreview(image)} aria-label={`${t('images.preview')}: ${image.original_filename}`}>
-                    <img src={image.url} alt={image.original_filename} loading="lazy" />
-                  </button>
-                  <div class="image-meta">
-                    <strong>{image.original_filename}</strong>
-                    <small>{formatDate(image.created_at)} · {formatSize(image.file_size)} · {image.mime_type}</small>
-                  </div>
-                  <div class="image-actions">
-                    <button class="secondary compact" type="button" on:click={() => copy(image.url)}>{t('images.copy')}</button>
-                    <a class="button-link" href={image.url} target="_blank" rel="noreferrer">{t('images.open')}</a>
-                    <input class="compact-input" min="1" max="10080" type="number" value={signedMinutes[image.id] || 60} on:input={(event) => updateSignedMinutes(image.id, event.currentTarget.value)} aria-label={t('images.signedMinutes')} />
-                    <button class="secondary compact" type="button" on:click={() => createShareLink(image)}>{t('images.signedUrl')}</button>
-                    {#if canDelete}
-                      <button class="secondary compact danger" type="button" on:click={() => removeImage(image.id)}>{t('images.delete')}</button>
+
+            {#if bucket.folder_groups?.length}
+              <div class="folder-list">
+                {#each bucket.folder_groups as group}
+                  <section class="folder-row">
+                    <div class="group-heading">
+                      <button class="folder-toggle" type="button" on:click={() => toggleFolder(group.group_id)} aria-expanded={!!expandedFolders[group.group_id]}>
+                        <span>{expandedFolders[group.group_id] ? '-' : '+'}</span>
+                        <strong>{group.display_name}</strong>
+                      </button>
+                      <div class="folder-controls">
+                        <small>{group.image_count || group.images.length} {t('images.items')}</small>
+                        <select value={folderSort(group)} aria-label={t('images.folderSort')} on:change={(event) => changeFolderSort(group.group_id, event.currentTarget.value)}>
+                          <option value="filename_asc">{t('images.sortFilename')}</option>
+                          <option value="created_desc">{t('images.sortNewest')}</option>
+                        </select>
+                        <span class="status-pill">{sortLabel(folderSort(group))}</span>
+                      </div>
+                    </div>
+
+                    {#if expandedFolders[group.group_id]}
+                      <div class="image-grid">
+                        {#each sortedFolderImages(group) as image}
+                          <article class="image-card">
+                            <button class="image-preview-button" type="button" on:click={() => openPreview(image)} aria-label={`${t('images.preview')}: ${image.original_filename}`}>
+                              <img src={image.url} alt={image.original_filename} loading="lazy" />
+                            </button>
+                            <div class="image-meta">
+                              <strong>{image.original_filename}</strong>
+                              <small>{formatDate(image.created_at)} · {formatSize(image.file_size)} · {image.mime_type}</small>
+                            </div>
+                            <div class="image-actions">
+                              <button class="secondary compact" type="button" on:click={() => copy(image.url)}>{t('images.copy')}</button>
+                              <a class="button-link" href={image.url} target="_blank" rel="noreferrer">{t('images.open')}</a>
+                              <input class="compact-input" min="1" max="10080" type="number" value={signedMinutes[image.id] || 60} on:input={(event) => updateSignedMinutes(image.id, event.currentTarget.value)} aria-label={t('images.signedMinutes')} />
+                              <button class="secondary compact" type="button" on:click={() => createShareLink(image)}>{t('images.signedUrl')}</button>
+                              {#if canDelete}
+                                <button class="secondary compact danger" type="button" on:click={() => removeImage(image.id)}>{t('images.delete')}</button>
+                              {/if}
+                            </div>
+                            {#if signedLinks[image.id]}
+                              <input class="signed-output" readonly value={signedLinks[image.id]} on:focus={(event) => event.currentTarget.select()} />
+                            {/if}
+                          </article>
+                        {/each}
+                      </div>
                     {/if}
-                  </div>
-                  {#if signedLinks[image.id]}
-                    <input class="signed-output" readonly value={signedLinks[image.id]} on:focus={(event) => event.currentTarget.select()} />
-                  {/if}
-                </article>
-              {/each}
-            </div>
+                  </section>
+                {/each}
+              </div>
+            {/if}
+
+            {#if bucket.loose_images?.length}
+              <div class="loose-section">
+                <div class="subsection-heading">
+                  <h4>{t('images.looseImages')}</h4>
+                  <small>{bucket.loose_images.length} {t('images.items')}</small>
+                </div>
+                <div class="image-grid">
+                  {#each bucket.loose_images as image}
+                    <article class="image-card">
+                      <button class="image-preview-button" type="button" on:click={() => openPreview(image)} aria-label={`${t('images.preview')}: ${image.original_filename}`}>
+                        <img src={image.url} alt={image.original_filename} loading="lazy" />
+                      </button>
+                      <div class="image-meta">
+                        <strong>{image.original_filename}</strong>
+                        <small>{formatDate(image.created_at)} · {formatSize(image.file_size)} · {image.mime_type}</small>
+                      </div>
+                      <div class="image-actions">
+                        <button class="secondary compact" type="button" on:click={() => copy(image.url)}>{t('images.copy')}</button>
+                        <a class="button-link" href={image.url} target="_blank" rel="noreferrer">{t('images.open')}</a>
+                        <input class="compact-input" min="1" max="10080" type="number" value={signedMinutes[image.id] || 60} on:input={(event) => updateSignedMinutes(image.id, event.currentTarget.value)} aria-label={t('images.signedMinutes')} />
+                        <button class="secondary compact" type="button" on:click={() => createShareLink(image)}>{t('images.signedUrl')}</button>
+                        {#if canDelete}
+                          <button class="secondary compact danger" type="button" on:click={() => removeImage(image.id)}>{t('images.delete')}</button>
+                        {/if}
+                      </div>
+                      {#if signedLinks[image.id]}
+                        <input class="signed-output" readonly value={signedLinks[image.id]} on:focus={(event) => event.currentTarget.select()} />
+                      {/if}
+                    </article>
+                  {/each}
+                </div>
+              </div>
+            {/if}
           </section>
         {/each}
       </div>
