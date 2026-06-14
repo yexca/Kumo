@@ -199,18 +199,20 @@
                 {#each bucket.folder_groups as group}
                   <section class="folder-row">
                     <div class="folder-summary-row">
-                      <button class="folder-toggle" type="button" on:click={() => toggleFolder(group.group_id)} aria-expanded={!!expandedFolders[group.group_id]}>
-                        <span>{expandedFolders[group.group_id] ? '-' : '+'}</span>
-                        <strong>{group.display_name}</strong>
-                      </button>
-                      <div class="folder-preview-strip" aria-label={`${group.display_name} ${t('images.preview')}`}>
-                        {#each previewImages(group) as image}
-                          <button class="folder-preview-thumb" type="button" on:click={() => openPreview(image)} aria-label={`${t('images.preview')}: ${image.original_filename}`}>
-                            <img src={image.url} alt={image.original_filename} loading="lazy" />
-                          </button>
-                        {/each}
+                      <div class="folder-summary-main">
+                        <button class="folder-toggle" type="button" on:click={() => toggleFolder(group.group_id)} aria-expanded={!!expandedFolders[group.group_id]}>
+                          <span>{expandedFolders[group.group_id] ? '-' : '+'}</span>
+                          <strong>{group.display_name}</strong>
+                        </button>
+                        <div class="folder-preview-strip" aria-label={`${group.display_name} ${t('images.preview')}`}>
+                          {#each previewImages(group) as image}
+                            <button class="folder-preview-thumb" type="button" on:click={() => openPreview(image)} aria-label={`${t('images.preview')}: ${image.original_filename}`}>
+                              <img src={image.url} alt={image.original_filename} loading="lazy" />
+                            </button>
+                          {/each}
+                        </div>
+                        <small class="folder-count">{group.image_count || group.images.length} {t('images.items')}</small>
                       </div>
-                      <small class="folder-count">{group.image_count || group.images.length} {t('images.items')}</small>
                       <div class="folder-controls">
                         <select value={folderSort(group)} aria-label={t('images.folderSort')} on:change={(event) => changeFolderSort(group.group_id, event.currentTarget.value)}>
                           <option value="filename_asc">{t('images.sortFilename')}</option>
@@ -317,14 +319,16 @@
       </div>
       <button class="secondary compact" type="button" on:click={closePreview}>{t('common.close')}</button>
     </div>
-    <button
-      class:zoomed={previewZoomed}
-      class="image-stage"
-      type="button"
-      on:click={togglePreviewZoom}
-      aria-label={previewZoomed ? t('images.fitToWindow') : t('images.originalSize')}
-    >
-      <img class:zoomed={previewZoomed} src={previewImage.url} alt={previewImage.original_filename} />
-    </button>
+    <div class:zoomed={previewZoomed} class="image-stage" role="presentation" on:click={closePreview}>
+      <button
+        class:zoomed={previewZoomed}
+        class="image-fit-toggle"
+        type="button"
+        on:click|stopPropagation={togglePreviewZoom}
+        aria-label={previewZoomed ? t('images.fitToWindow') : t('images.originalSize')}
+      >
+        <img class:zoomed={previewZoomed} src={previewImage.url} alt={previewImage.original_filename} />
+      </button>
+    </div>
   </div>
 {/if}

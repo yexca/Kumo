@@ -442,14 +442,16 @@
       </div>
       <button class="secondary compact" type="button" on:click={closePreview}>{t('common.close')}</button>
     </div>
-    <button
-      class:zoomed={previewZoomed}
-      class="image-stage"
-      type="button"
-      on:click={togglePreviewZoom}
-      aria-label={previewZoomed ? t('images.fitToWindow') : t('images.originalSize')}
-    >
-      <img class:zoomed={previewZoomed} src={previewImage.url} alt={previewImage.original_filename} />
-    </button>
+    <div class:zoomed={previewZoomed} class="image-stage" role="presentation" on:click={closePreview}>
+      <button
+        class:zoomed={previewZoomed}
+        class="image-fit-toggle"
+        type="button"
+        on:click|stopPropagation={togglePreviewZoom}
+        aria-label={previewZoomed ? t('images.fitToWindow') : t('images.originalSize')}
+      >
+        <img class:zoomed={previewZoomed} src={previewImage.url} alt={previewImage.original_filename} />
+      </button>
+    </div>
   </div>
 {/if}
