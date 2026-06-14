@@ -202,7 +202,6 @@
                       <button class="folder-toggle" type="button" on:click={() => toggleFolder(group.group_id)} aria-expanded={!!expandedFolders[group.group_id]}>
                         <span>{expandedFolders[group.group_id] ? '-' : '+'}</span>
                         <strong>{group.display_name}</strong>
-                        <small>{group.image_count || group.images.length} {t('images.items')}</small>
                       </button>
                       <div class="folder-preview-strip" aria-label={`${group.display_name} ${t('images.preview')}`}>
                         {#each previewImages(group) as image}
@@ -211,6 +210,7 @@
                           </button>
                         {/each}
                       </div>
+                      <small class="folder-count">{group.image_count || group.images.length} {t('images.items')}</small>
                       <div class="folder-controls">
                         <select value={folderSort(group)} aria-label={t('images.folderSort')} on:change={(event) => changeFolderSort(group.group_id, event.currentTarget.value)}>
                           <option value="filename_asc">{t('images.sortFilename')}</option>

@@ -322,16 +322,59 @@ select:focus {
 .app-shell {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 270px minmax(0, 1fr);
+  grid-template-columns: 252px minmax(0, 1fr);
+}
+
+.app-shell.sidebar-collapsed {
+  grid-template-columns: 88px minmax(0, 1fr);
 }
 
 .app-sidebar {
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
-  gap: 24px;
-  padding: 24px 18px;
-  border-right: 1px solid var(--border);
+  grid-template-rows: auto auto;
+  align-self: start;
+  position: sticky;
+  top: 16px;
+  height: auto;
+  min-height: 0;
+  gap: 18px;
+  margin: 16px 0 16px 16px;
+  padding: 16px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   background: var(--surface-raised);
+  box-shadow: 0 10px 30px var(--shadow);
+}
+
+.sidebar-toggle {
+  justify-self: end;
+}
+
+.sidebar-collapsed .app-sidebar {
+  padding: 16px 10px;
+  margin-left: 16px;
+}
+
+.sidebar-collapsed .sidebar-toggle {
+  justify-self: center;
+}
+
+.sidebar-collapsed .brand-block h1,
+.sidebar-collapsed .nav-label {
+  display: none;
+}
+
+.sidebar-collapsed .brand-block {
+  justify-content: center;
+}
+
+.sidebar-collapsed .nav-item {
+  justify-content: center;
+  padding: 0;
+}
+
+.sidebar-collapsed .nav-icon {
+  margin: 0;
 }
 
 .app-main {
@@ -367,19 +410,66 @@ select:focus {
   flex-wrap: wrap;
 }
 
+.profile-menu {
+  position: relative;
+}
+
+.profile-trigger {
+  max-width: 240px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+}
+
+.profile-trigger span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 15;
+  min-height: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  cursor: default;
+}
+
+.profile-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 16;
+  width: min(280px, calc(100vw - 32px));
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  box-shadow: 0 18px 40px var(--shadow);
+}
+
 .compact-profile {
   min-width: 0;
   padding: 10px 12px;
 }
 
 .brand-block {
-  display: grid;
-  gap: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .brand-block h1 {
   margin: 0;
-  font-size: 1.55rem;
+  font-size: 1.28rem;
   line-height: 1.1;
 }
 
@@ -394,7 +484,7 @@ select:focus {
 
 .side-nav {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .nav-item {
@@ -402,8 +492,9 @@ select:focus {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  min-height: 44px;
-  padding: 0 14px;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 10px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -412,10 +503,27 @@ select:focus {
   text-align: left;
 }
 
+.nav-icon {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+}
+
 .nav-item.active {
   background: var(--surface-strong);
   border-color: var(--border);
   color: var(--app-text);
+}
+
+.nav-item.active .nav-icon {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-contrast);
 }
 
 .sidebar-footer {
@@ -446,6 +554,14 @@ select:focus {
 
 .signout-button {
   width: 100%;
+}
+
+.signout-menu-item {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
 }
 
 .workspace-grid {
@@ -533,6 +649,49 @@ select:focus {
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
   align-items: end;
+}
+
+.settings-sections,
+.settings-stack {
+  display: grid;
+  gap: 14px;
+}
+
+.settings-section {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.settings-section h3,
+.settings-card h4 {
+  margin: 0;
+  letter-spacing: 0;
+}
+
+.settings-section h3 {
+  font-size: 1rem;
+}
+
+.settings-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--surface-soft);
+}
+
+.settings-grid {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.settings-actions {
+  margin-top: 14px;
+  justify-content: start;
 }
 
 .disabled-grid {
@@ -730,7 +889,7 @@ small {
 
 .folder-summary-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, 280px) auto;
+  grid-template-columns: minmax(220px, 1fr) 180px auto auto;
   gap: 10px;
   align-items: center;
 }
@@ -783,10 +942,14 @@ small {
 
 .folder-preview-thumb img {
   width: 100%;
-  aspect-ratio: 1 / 1;
+  aspect-ratio: 4 / 3;
   display: block;
   object-fit: cover;
   background: var(--surface-soft);
+}
+
+.folder-count {
+  white-space: nowrap;
 }
 
 .folder-controls,
@@ -936,23 +1099,35 @@ small {
     grid-template-columns: 1fr;
   }
 
+  .app-shell.sidebar-collapsed {
+    grid-template-columns: 1fr;
+  }
+
   .app-sidebar {
     position: fixed;
     inset: auto 0 0 0;
     z-index: 20;
     grid-template-rows: auto;
     gap: 8px;
+    margin: 0;
     padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+    border: 0;
     border-right: 0;
     border-top: 1px solid var(--border);
+    border-radius: 0;
     background: var(--surface-raised);
+    box-shadow: none;
   }
 
   .brand-block,
+  .sidebar-toggle,
   .sidebar-footer,
-  .profile-card,
   .utility-row {
     display: none;
+  }
+
+  .sidebar-collapsed .nav-label {
+    display: inline;
   }
 
   .side-nav {
@@ -966,6 +1141,11 @@ small {
     gap: 4px;
     padding: 8px 6px;
     font-size: 0.85rem;
+  }
+
+  .nav-icon {
+    width: 28px;
+    height: 28px;
   }
 
   .app-main {
@@ -985,6 +1165,10 @@ small {
   .header-tools {
     width: 100%;
     justify-content: space-between;
+  }
+
+  .profile-card {
+    display: grid;
   }
 
   .compact-profile {

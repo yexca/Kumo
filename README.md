@@ -1,6 +1,6 @@
-# Image Host
+# Kumo
 
-Image Host is a lightweight self-hosted image hosting service for small teams.
+Kumo is a lightweight self-hosted image hosting service for small teams.
 It provides a web UI, upload APIs, local filesystem storage, SQLite metadata,
 role-based access control, signed image links, hotlink protection, editable
 block rules, audit logs, and English / Simplified Chinese UI text.

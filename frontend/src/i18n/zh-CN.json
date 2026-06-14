@@ -14,7 +14,7 @@
   },
   "app": {
     "brand": "自托管",
-    "title": "Image Host",
+    "title": "Kumo",
     "subtitle": "小团队图床"
   },
   "nav": {
@@ -23,10 +23,12 @@
     "upload": "上传",
     "library": "图库",
     "tokens": "Token",
-    "admin": "管理"
+    "admin": "管理",
+    "collapseSidebar": "收起侧边栏",
+    "expandSidebar": "展开侧边栏"
   },
   "login": {
-    "title": "Image Host",
+    "title": "Kumo",
     "subtitle": "登录后管理你的图片。",
     "username": "用户名",
     "password": "密码",
@@ -126,6 +128,10 @@
     "metadata": "元数据",
     "accessSettings": "访问设置",
     "systemSettings": "系统设置",
+    "basicSettings": "基础设置",
+    "accessControls": "访问控制",
+    "blockingSettings": "拦截设置",
+    "processingAndLogs": "处理与日志",
     "publicBaseUrl": "公开基础 URL",
     "publicBaseUrlPlaceholder": "https://images.example.com",
     "registrationEnabled": "允许注册",

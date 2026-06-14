@@ -14,7 +14,7 @@
   },
   "app": {
     "brand": "Self-hosted",
-    "title": "Image Host",
+    "title": "Kumo",
     "subtitle": "Small team image hosting"
   },
   "nav": {
@@ -23,10 +23,12 @@
     "upload": "Upload",
     "library": "Library",
     "tokens": "Tokens",
-    "admin": "Admin"
+    "admin": "Admin",
+    "collapseSidebar": "Collapse sidebar",
+    "expandSidebar": "Expand sidebar"
   },
   "login": {
-    "title": "Image Host",
+    "title": "Kumo",
     "subtitle": "Sign in to manage your images.",
     "username": "Username",
     "password": "Password",
@@ -126,6 +128,10 @@
     "metadata": "Metadata",
     "accessSettings": "Access settings",
     "systemSettings": "System settings",
+    "basicSettings": "Basic settings",
+    "accessControls": "Access controls",
+    "blockingSettings": "Blocking settings",
+    "processingAndLogs": "Processing and logs",
     "publicBaseUrl": "Public base URL",
     "publicBaseUrlPlaceholder": "https://images.example.com",
     "registrationEnabled": "Registration enabled",

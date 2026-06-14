@@ -1,5 +1,6 @@
 <script>
-  import { Images, KeyRound, Shield, Upload } from '@lucide/svelte';
+  import { ChevronDown, LogOut, PanelLeftClose, PanelLeftOpen, Images, KeyRound, Shield, Upload, UserRound } from '@lucide/svelte';
+  import { onMount } from 'svelte';
   import { t } from '../i18n/index.js';
   import LanguageSwitch from './LanguageSwitch.svelte';
   import ThemeSwitch from './ThemeSwitch.svelte';
@@ -12,38 +13,73 @@
   export let onLogout;
   export let onNavigate;
 
+  const sidebarStorageKey = 'kumo.sidebarCollapsed';
+
+  let sidebarCollapsed = false;
+  let profileOpen = false;
+
   $: canAdmin = permissions.includes('users.update') || permissions.includes('audit.view');
+  $: profileName = user.display_name || user.username;
+  $: sidebarLabel = sidebarCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar');
+
+  onMount(() => {
+    sidebarCollapsed = localStorage.getItem(sidebarStorageKey) === 'true';
+  });
 
   function navClass(view) {
     return current === view ? 'active' : '';
   }
+
+  function toggleSidebar() {
+    sidebarCollapsed = !sidebarCollapsed;
+    localStorage.setItem(sidebarStorageKey, String(sidebarCollapsed));
+  }
+
+  function toggleProfile() {
+    profileOpen = !profileOpen;
+  }
+
+  function closeProfile() {
+    profileOpen = false;
+  }
+
+  function handleProfileKeydown(event) {
+    if (event.key === 'Escape') closeProfile();
+  }
 </script>
 
-<main class="app-shell">
+<svelte:window on:keydown={handleProfileKeydown} />
+
+<main class:sidebar-collapsed={sidebarCollapsed} class="app-shell">
   <aside class="app-sidebar">
     <div class="brand-block">
-      <p class="eyebrow">{t('app.brand')}</p>
       <h1>{t('app.title')}</h1>
-      <p class="muted">{t('app.subtitle')}</p>
+      <button class="sidebar-toggle secondary icon-button" type="button" on:click={toggleSidebar} aria-label={sidebarLabel} title={sidebarLabel}>
+        {#if sidebarCollapsed}
+          <PanelLeftOpen size={18} aria-hidden="true" />
+        {:else}
+          <PanelLeftClose size={18} aria-hidden="true" />
+        {/if}
+      </button>
     </div>
 
     <nav class="side-nav" aria-label={t('nav.label')}>
       <button class:active={navClass('upload')} class="nav-item" type="button" on:click={() => onNavigate('upload')}>
-        <Upload size={17} aria-hidden="true" />
-        <span>{t('nav.upload')}</span>
+        <span class="nav-icon"><Upload size={17} aria-hidden="true" /></span>
+        <span class="nav-label">{t('nav.upload')}</span>
       </button>
       <button class:active={navClass('library')} class="nav-item" type="button" on:click={() => onNavigate('library')}>
-        <Images size={17} aria-hidden="true" />
-        <span>{t('nav.library')}</span>
+        <span class="nav-icon"><Images size={17} aria-hidden="true" /></span>
+        <span class="nav-label">{t('nav.library')}</span>
       </button>
       <button class:active={navClass('tokens')} class="nav-item" type="button" on:click={() => onNavigate('tokens')}>
-        <KeyRound size={17} aria-hidden="true" />
-        <span>{t('nav.tokens')}</span>
+        <span class="nav-icon"><KeyRound size={17} aria-hidden="true" /></span>
+        <span class="nav-label">{t('nav.tokens')}</span>
       </button>
       {#if canAdmin}
         <button class:active={navClass('admin')} class="nav-item" type="button" on:click={() => onNavigate('admin')}>
-          <Shield size={17} aria-hidden="true" />
-          <span>{t('nav.admin')}</span>
+          <span class="nav-icon"><Shield size={17} aria-hidden="true" /></span>
+          <span class="nav-label">{t('nav.admin')}</span>
         </button>
       {/if}
     </nav>
@@ -56,13 +92,29 @@
         <h2>{title}</h2>
       </div>
       <div class="header-tools">
-        <div class="profile-card compact-profile">
-          <strong>{user.display_name || user.username}</strong>
-          <small>{t('images.role')}: {user.role}</small>
+        <div class="profile-menu">
+          <button class="profile-trigger secondary" type="button" on:click={toggleProfile} aria-expanded={profileOpen} aria-haspopup="menu">
+            <UserRound size={17} aria-hidden="true" />
+            <span>{profileName}</span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </button>
+          {#if profileOpen}
+            <button class="menu-scrim" type="button" aria-label={t('common.close')} on:click={closeProfile}></button>
+            <div class="profile-dropdown" role="menu">
+              <div class="profile-card compact-profile">
+                <strong>{profileName}</strong>
+                <small>@{user.username}</small>
+                <small>{t('images.role')}: {user.role}</small>
+              </div>
+              <button class="secondary signout-menu-item" type="button" role="menuitem" on:click={onLogout}>
+                <LogOut size={16} aria-hidden="true" />
+                <span>{t('images.logout')}</span>
+              </button>
+            </div>
+          {/if}
         </div>
         <ThemeSwitch />
         <LanguageSwitch />
-        <button class="secondary signout-button" type="button" on:click={onLogout}>{t('images.logout')}</button>
       </div>
     </header>
 

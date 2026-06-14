@@ -1,5 +1,6 @@
 services:
   backend:
+    image: kumo-backend
     build:
       context: ./backend
     environment:
@@ -28,6 +29,7 @@ services:
       - "8080"
 
   frontend:
+    image: kumo-frontend
     build:
       context: ./frontend
     environment:

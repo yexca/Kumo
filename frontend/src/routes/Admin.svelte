@@ -1,5 +1,6 @@
 <script>
   import { onMount } from 'svelte';
+  import { Copy, ExternalLink, Link, Trash2 } from '@lucide/svelte';
   import {
     createBlockRule,
     createAllowedDomain,
@@ -468,10 +469,19 @@
               <small>{image.uploader_username} · {formatDate(image.created_at)} · {formatSize(image.file_size)} · {image.mime_type}</small>
             </div>
             <div class="image-actions">
-              <button class="secondary compact" type="button" on:click={() => copy(image.url)}>{t('images.copy')}</button>
-              <input class="compact-input" min="1" max="10080" type="number" value={signedMinutes[image.id] || 60} on:input={(event) => updateSignedMinutes(image.id, event.currentTarget.value)} aria-label={t('images.signedMinutes')} />
-              <button class="secondary compact" type="button" on:click={() => createShareLink(image)}>{t('images.signedUrl')}</button>
-              <button class="secondary compact danger" type="button" on:click={() => removeImage(image.id)}>{t('images.delete')}</button>
+              <button class="secondary compact icon-button" type="button" on:click={() => copy(image.url)} aria-label={t('images.copy')} title={t('images.copy')}>
+                <Copy size={16} aria-hidden="true" />
+              </button>
+              <a class="button-link icon-button" href={image.url} target="_blank" rel="noreferrer" aria-label={t('images.open')} title={t('images.open')}>
+                <ExternalLink size={16} aria-hidden="true" />
+              </a>
+              <input class="compact-input signed-minutes-input" min="1" max="10080" type="number" value={signedMinutes[image.id] || 60} on:input={(event) => updateSignedMinutes(image.id, event.currentTarget.value)} aria-label={t('images.signedMinutes')} title={t('images.signedMinutes')} />
+              <button class="secondary compact icon-button" type="button" on:click={() => createShareLink(image)} aria-label={t('images.signedUrl')} title={t('images.signedUrl')}>
+                <Link size={16} aria-hidden="true" />
+              </button>
+              <button class="secondary compact danger icon-button" type="button" on:click={() => removeImage(image.id)} aria-label={t('images.delete')} title={t('images.delete')}>
+                <Trash2 size={16} aria-hidden="true" />
+              </button>
             </div>
             {#if signedLinks[image.id]}
               <input class="signed-output" readonly value={signedLinks[image.id]} on:focus={(event) => event.currentTarget.select()} />
@@ -485,78 +495,108 @@
           <h2>{t('admin.systemSettings')}</h2>
           <button class="secondary" type="button" on:click={refreshSettings}>{t('images.refresh')}</button>
         </div>
-        <div class="admin-grid">
-          <label>
-            <span>{t('admin.publicBaseUrl')}</span>
-            <input bind:value={accessSettings.public_base_url} placeholder={t('admin.publicBaseUrlPlaceholder')} />
-          </label>
-          <label>
-            <span>{t('admin.accessMode')}</span>
-            <select bind:value={accessSettings.global_access_mode}>
-              <option value="public">{t('admin.publicMode')}</option>
-              <option value="private">{t('admin.privateMode')}</option>
-            </select>
-          </label>
-          <label class="checkbox-row"><input bind:checked={accessSettings.registration_enabled} type="checkbox" /> {t('admin.registrationEnabled')}</label>
-          <label>
-            <span>{t('admin.rateLimit')}</span>
-            <input bind:value={accessSettings.anonymous_rate_limit} min="0" type="number" />
-          </label>
-          <label>
-            <span>{t('admin.rateWindow')}</span>
-            <input bind:value={accessSettings.anonymous_rate_window} min="1" type="number" />
-          </label>
-          <label>
-            <span>{t('admin.noReferer')}</span>
-            <select bind:value={accessSettings.no_referer_behavior}>
-              <option value="allow">{t('admin.allow')}</option>
-              <option value="deny">{t('admin.deny')}</option>
-            </select>
-          </label>
-          <label>
-            <span>{t('admin.blockResponse')}</span>
-            <select bind:value={accessSettings.block_response_mode}>
-              <option value="404">404</option>
-              <option value="403">403</option>
-              <option value="301">301</option>
-            </select>
-          </label>
-          <label>
-            <span>{t('admin.redirectUrl')}</span>
-            <input bind:value={accessSettings.block_redirect_url} required={accessSettings.block_response_mode === '301'} placeholder={t('admin.redirectUrlPlaceholder')} />
-          </label>
-          <label>
-            <span>{t('admin.svgPolicy')}</span>
-            <select bind:value={accessSettings.svg_upload_policy} disabled>
-              <option value="disabled">{t('admin.svgDisabledPolicy')}</option>
-            </select>
-          </label>
-          <label class="checkbox-row"><input bind:checked={accessSettings.access_log_enabled} type="checkbox" /> {t('admin.accessLogEnabled')}</label>
-          <label>
-            <span>{t('admin.defaultLocale')}</span>
-            <select bind:value={accessSettings.default_locale}>
-              <option value="en">{t('admin.english')}</option>
-              <option value="zh-CN">{t('admin.simplifiedChinese')}</option>
-            </select>
-          </label>
+        <div class="settings-sections">
+          <section class="settings-section">
+            <div class="section-heading"><h3>{t('admin.basicSettings')}</h3></div>
+            <div class="admin-grid settings-grid">
+              <label>
+                <span>{t('admin.publicBaseUrl')}</span>
+                <input bind:value={accessSettings.public_base_url} placeholder={t('admin.publicBaseUrlPlaceholder')} />
+              </label>
+              <label>
+                <span>{t('admin.defaultLocale')}</span>
+                <select bind:value={accessSettings.default_locale}>
+                  <option value="en">{t('admin.english')}</option>
+                  <option value="zh-CN">{t('admin.simplifiedChinese')}</option>
+                </select>
+              </label>
+              <label class="checkbox-row"><input bind:checked={accessSettings.registration_enabled} type="checkbox" /> {t('admin.registrationEnabled')}</label>
+            </div>
+          </section>
+
+          <section class="settings-section">
+            <div class="section-heading"><h3>{t('admin.accessControls')}</h3></div>
+            <div class="admin-grid settings-grid">
+              <label>
+                <span>{t('admin.accessMode')}</span>
+                <select bind:value={accessSettings.global_access_mode}>
+                  <option value="public">{t('admin.publicMode')}</option>
+                  <option value="private">{t('admin.privateMode')}</option>
+                </select>
+              </label>
+              <label>
+                <span>{t('admin.rateLimit')}</span>
+                <input bind:value={accessSettings.anonymous_rate_limit} min="0" type="number" />
+              </label>
+              <label>
+                <span>{t('admin.rateWindow')}</span>
+                <input bind:value={accessSettings.anonymous_rate_window} min="1" type="number" />
+              </label>
+              <label>
+                <span>{t('admin.noReferer')}</span>
+                <select bind:value={accessSettings.no_referer_behavior}>
+                  <option value="allow">{t('admin.allow')}</option>
+                  <option value="deny">{t('admin.deny')}</option>
+                </select>
+              </label>
+            </div>
+          </section>
+
+          <section class="settings-section">
+            <div class="section-heading"><h3>{t('admin.blockingSettings')}</h3></div>
+            <div class="admin-grid settings-grid">
+              <label>
+                <span>{t('admin.blockResponse')}</span>
+                <select bind:value={accessSettings.block_response_mode}>
+                  <option value="404">404</option>
+                  <option value="403">403</option>
+                  <option value="301">301</option>
+                </select>
+              </label>
+              <label>
+                <span>{t('admin.redirectUrl')}</span>
+                <input bind:value={accessSettings.block_redirect_url} required={accessSettings.block_response_mode === '301'} placeholder={t('admin.redirectUrlPlaceholder')} />
+              </label>
+              <label>
+                <span>{t('admin.svgPolicy')}</span>
+                <select bind:value={accessSettings.svg_upload_policy} disabled>
+                  <option value="disabled">{t('admin.svgDisabledPolicy')}</option>
+                </select>
+              </label>
+            </div>
+          </section>
+
+          <section class="settings-section">
+            <div class="section-heading"><h3>{t('admin.processingAndLogs')}</h3></div>
+            <div class="settings-stack">
+              <div class="settings-card">
+                <div class="section-heading">
+                  <h4>{t('admin.imageProcessing')}</h4>
+                  <span class="status-pill">{t('admin.disabled')}</span>
+                </div>
+                <p class="muted">{t('admin.imageProcessingDisabled')}</p>
+                <div class="admin-grid disabled-grid" aria-disabled="true">
+                  <label class="checkbox-row"><input checked={accessSettings.image_processing?.generate_thumbnails} disabled type="checkbox" /> {t('admin.generateThumbnails')}</label>
+                  <label class="checkbox-row"><input checked={accessSettings.image_processing?.convert_webp} disabled type="checkbox" /> {t('admin.convertWebP')}</label>
+                  <label class="checkbox-row"><input checked={accessSettings.image_processing?.convert_avif} disabled type="checkbox" /> {t('admin.convertAVIF')}</label>
+                  <label class="checkbox-row"><input checked={accessSettings.image_processing?.strip_exif} disabled type="checkbox" /> {t('admin.stripEXIF')}</label>
+                  <label class="checkbox-row"><input checked={accessSettings.image_processing?.compress} disabled type="checkbox" /> {t('admin.compressImages')}</label>
+                  <label class="checkbox-row"><input checked={accessSettings.image_processing?.resize} disabled type="checkbox" /> {t('admin.resizeImages')}</label>
+                  <label class="checkbox-row"><input checked={accessSettings.image_processing?.watermark} disabled type="checkbox" /> {t('admin.watermark')}</label>
+                </div>
+              </div>
+
+              <div class="settings-card">
+                <div class="section-heading"><h4>{t('admin.logs')}</h4></div>
+                <div class="admin-grid settings-grid">
+                  <label class="checkbox-row"><input bind:checked={accessSettings.access_log_enabled} type="checkbox" /> {t('admin.accessLogEnabled')}</label>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
-      </div>
-      <div class="tool-panel">
-        <div class="section-heading">
-          <h2>{t('admin.imageProcessing')}</h2>
-          <span class="status-pill">{t('admin.disabled')}</span>
-        </div>
-        <p class="muted">{t('admin.imageProcessingDisabled')}</p>
-        <div class="admin-grid disabled-grid" aria-disabled="true">
-          <label class="checkbox-row"><input checked={accessSettings.image_processing?.generate_thumbnails} disabled type="checkbox" /> {t('admin.generateThumbnails')}</label>
-          <label class="checkbox-row"><input checked={accessSettings.image_processing?.convert_webp} disabled type="checkbox" /> {t('admin.convertWebP')}</label>
-          <label class="checkbox-row"><input checked={accessSettings.image_processing?.convert_avif} disabled type="checkbox" /> {t('admin.convertAVIF')}</label>
-          <label class="checkbox-row"><input checked={accessSettings.image_processing?.strip_exif} disabled type="checkbox" /> {t('admin.stripEXIF')}</label>
-          <label class="checkbox-row"><input checked={accessSettings.image_processing?.compress} disabled type="checkbox" /> {t('admin.compressImages')}</label>
-          <label class="checkbox-row"><input checked={accessSettings.image_processing?.resize} disabled type="checkbox" /> {t('admin.resizeImages')}</label>
-          <label class="checkbox-row"><input checked={accessSettings.image_processing?.watermark} disabled type="checkbox" /> {t('admin.watermark')}</label>
-        </div>
-        <div class="admin-grid">
+
+        <div class="admin-grid settings-actions">
           <button type="button" on:click={saveSettings}>{t('admin.save')}</button>
         </div>
       </div>
