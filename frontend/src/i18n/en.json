@@ -6,6 +6,12 @@
     "simplifiedChinese": "Simplified Chinese",
     "close": "Close"
   },
+  "theme": {
+    "toggle": "Switch theme",
+    "auto": "Follow system",
+    "light": "Light mode",
+    "dark": "Dark mode"
+  },
   "nav": {
     "label": "Primary navigation",
     "images": "Images",

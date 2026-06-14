@@ -5,6 +5,7 @@
   import ImagesHome from './routes/ImagesHome.svelte';
   import Tokens from './routes/Tokens.svelte';
   import { session, loadSession, logout } from './stores/session.js';
+  import './stores/theme.js';
   import { t } from './i18n/index.js';
 
   let view = 'images';

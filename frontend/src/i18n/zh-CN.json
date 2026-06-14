@@ -6,6 +6,12 @@
     "simplifiedChinese": "简体中文",
     "close": "关闭"
   },
+  "theme": {
+    "toggle": "切换主题",
+    "auto": "跟随系统",
+    "light": "浅色模式",
+    "dark": "深色模式"
+  },
   "nav": {
     "label": "主导航",
     "images": "图片",

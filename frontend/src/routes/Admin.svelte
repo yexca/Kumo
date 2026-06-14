@@ -23,6 +23,7 @@
   } from '../api/client.js';
   import { t } from '../i18n/index.js';
   import LanguageSwitch from '../components/LanguageSwitch.svelte';
+  import ThemeSwitch from '../components/ThemeSwitch.svelte';
 
   export let user;
   export let permissions = [];
@@ -365,6 +366,7 @@
       <button class="secondary" type="button" on:click={() => onNavigate('images')}>{t('nav.images')}</button>
       <button class="secondary" type="button" on:click={() => onNavigate('tokens')}>{t('nav.tokens')}</button>
       <button class="secondary" type="button" on:click={() => onNavigate('admin')}>{t('nav.admin')}</button>
+      <ThemeSwitch />
       <LanguageSwitch />
       <button class="secondary" on:click={onLogout}>{t('images.logout')}</button>
     </nav>

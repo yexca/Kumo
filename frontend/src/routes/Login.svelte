@@ -2,6 +2,7 @@
   import { login } from '../stores/session.js';
   import { t } from '../i18n/index.js';
   import LanguageSwitch from '../components/LanguageSwitch.svelte';
+  import ThemeSwitch from '../components/ThemeSwitch.svelte';
 
   let username = '';
   let password = '';
@@ -24,6 +25,7 @@
 <main class="login-screen">
   <section class="login-panel" aria-labelledby="login-title">
     <div class="login-tools">
+      <ThemeSwitch />
       <LanguageSwitch />
     </div>
     <div>
