@@ -349,7 +349,9 @@ select:focus {
 .section-heading,
 .selected-bar,
 .image-actions,
-.inline-status {
+.inline-status,
+.toolbar-actions,
+.group-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -548,6 +550,45 @@ small {
   gap: 14px;
 }
 
+.library-groups {
+  display: grid;
+  gap: 26px;
+}
+
+.library-group {
+  display: grid;
+  gap: 14px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.group-heading h3 {
+  margin: 0;
+  font-size: 1.08rem;
+  letter-spacing: 0;
+}
+
+.group-heading > div {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.group-heading h3 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.toolbar-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.toolbar-actions select {
+  width: auto;
+  min-width: 156px;
+}
+
 .image-card {
   display: grid;
   gap: 10px;
@@ -675,7 +716,9 @@ small {
 
   .section-heading,
   .selected-bar,
-  .inline-form {
+  .inline-form,
+  .toolbar-actions,
+  .group-heading {
     align-items: stretch;
     flex-direction: column;
   }

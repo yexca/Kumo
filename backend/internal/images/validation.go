@@ -136,6 +136,30 @@ func sanitizeRelativePath(path string) (string, error) {
 	return clean, nil
 }
 
+func sanitizeDisplayName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	name = strings.ReplaceAll(name, "\\", "/")
+	name = filepath.Base(name)
+	safe := make([]rune, 0, len(name))
+	lastUnderscore := false
+	for _, r := range name {
+		ok := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '.'
+		if ok {
+			safe = append(safe, r)
+			lastUnderscore = false
+			continue
+		}
+		if !lastUnderscore {
+			safe = append(safe, '_')
+			lastUnderscore = true
+		}
+	}
+	return strings.Trim(string(safe), "._-")
+}
+
 func detectImage(header []byte) (string, string) {
 	if len(header) >= 3 && header[0] == 0xff && header[1] == 0xd8 && header[2] == 0xff {
 		return "image/jpeg", "jpg"

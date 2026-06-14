@@ -14,8 +14,8 @@
   let folderInput;
   let selectedFiles = [];
   let results = [];
-  let images = [];
-  let loadingImages = true;
+  let recentImages = [];
+  let loadingRecent = true;
   let uploading = false;
   let dragActive = false;
   let notice = '';
@@ -30,7 +30,7 @@
   $: canAdmin = permissions.includes('users.update') || permissions.includes('audit.view');
 
   onMount(() => {
-    refreshImages();
+    refreshRecent();
   });
 
   function chooseFiles(event) {
@@ -128,9 +128,11 @@
     uploading = true;
     notice = '';
     try {
+      let uploadedImages = [];
       if (selectedFiles.length === 1) {
         const item = selectedFiles[0];
         const image = await uploadImage(item.file, item.relativePath);
+        uploadedImages = [image];
         results = [
           {
             original_filename: item.file.name,
@@ -141,11 +143,15 @@
           ...results
         ];
       } else {
-        const batch = await uploadBatch(selectedFiles);
+        const batch = await uploadBatch(selectedFiles, uploadMetadata(selectedFiles));
+        uploadedImages = batch.items
+          .filter((item) => item.status === 'success' && item.image)
+          .map((item) => item.image);
         results = [...batch.items, ...results];
       }
+      recentImages = mergeRecentUploads(uploadedImages, recentImages);
+      void refreshRecent();
       selectedFiles = [];
-      await refreshImages();
     } catch (err) {
       notice = errorText(err.code, err.message);
     } finally {
@@ -153,16 +159,16 @@
     }
   }
 
-  async function refreshImages() {
-    loadingImages = true;
+  async function refreshRecent() {
+    loadingRecent = true;
     libraryError = '';
     try {
-      const data = await listImages();
-      images = data.images || [];
+      const data = await listImages({ limit: 24 });
+      recentImages = data.images || [];
     } catch (err) {
       libraryError = errorText(err.code, err.message);
     } finally {
-      loadingImages = false;
+      loadingRecent = false;
     }
   }
 
@@ -173,7 +179,7 @@
   async function removeImage(id) {
     if (!canDelete || !confirm(t('images.deleteConfirm'))) return;
     await deleteImage(id);
-    await refreshImages();
+    await refreshRecent();
   }
 
   async function createShareLink(image) {
@@ -229,6 +235,36 @@
     return item.relativePath || item.relative_path || item.file?.name || item.original_filename;
   }
 
+  function uploadMetadata(items) {
+    const folderName = sharedRootFolder(items);
+    if (folderName) {
+      return { uploadKind: 'folder', sourceFolderName: folderName };
+    }
+    return { uploadKind: items.length === 1 ? 'single' : 'multi' };
+  }
+
+  function sharedRootFolder(items) {
+    const roots = items
+      .map((item) => item.relativePath || '')
+      .filter((path) => path.includes('/'))
+      .map((path) => path.split('/')[0])
+      .filter(Boolean);
+    if (!roots.length) return '';
+    return roots.every((root) => root === roots[0]) ? roots[0] : '';
+  }
+
+  function mergeRecentUploads(uploaded, existing) {
+    const seen = new Set();
+    const merged = [];
+    for (const item of [...uploaded, ...existing]) {
+      const key = item?.image_id || item?.id || item?.url;
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      merged.push(item);
+    }
+    return merged.slice(0, 24);
+  }
+
   function formatSize(bytes) {
     if (!Number.isFinite(bytes)) return '';
     if (bytes < 1024) return `${bytes} B`;
@@ -253,7 +289,8 @@
       <p>{user.display_name || user.username} · {t('images.role')}: {user.role}</p>
     </div>
     <nav class="topnav" aria-label={t('nav.label')}>
-      <button class="secondary" type="button" on:click={() => onNavigate('images')}>{t('nav.images')}</button>
+      <button class="secondary" type="button" on:click={() => onNavigate('upload')}>{t('nav.upload')}</button>
+      <button class="secondary" type="button" on:click={() => onNavigate('library')}>{t('nav.library')}</button>
       <button class="secondary" type="button" on:click={() => onNavigate('tokens')}>{t('nav.tokens')}</button>
       {#if canAdmin}
         <button class="secondary" type="button" on:click={() => onNavigate('admin')}>{t('nav.admin')}</button>
@@ -362,22 +399,22 @@
 
     <div class="library-panel">
       <div class="section-heading">
-        <h2>{t('images.library')}</h2>
-        <button class="secondary" type="button" on:click={refreshImages}>{t('images.refresh')}</button>
+        <h2>{t('images.recentUploads')}</h2>
+        <button class="secondary" type="button" on:click={refreshRecent}>{t('images.refresh')}</button>
       </div>
 
-      {#if loadingImages}
+      {#if loadingRecent}
         <div class="inline-status">
           <span class="loader" aria-hidden="true"></span>
           <span>{t('common.loading')}</span>
         </div>
       {:else if libraryError}
         <p class="form-error" role="alert">{libraryError}</p>
-      {:else if images.length === 0}
-        <p class="muted">{t('images.emptyLibrary')}</p>
+      {:else if recentImages.length === 0}
+        <p class="muted">{t('images.emptyRecent')}</p>
       {:else}
         <div class="image-grid">
-          {#each images as image}
+          {#each recentImages as image}
             <article class="image-card">
               <button class="image-preview-button" type="button" on:click={() => openPreview(image)} aria-label={`${t('images.preview')}: ${image.original_filename}`}>
                 <img src={image.url} alt={image.original_filename} loading="lazy" />

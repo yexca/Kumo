@@ -15,6 +15,8 @@
   "nav": {
     "label": "Primary navigation",
     "images": "Images",
+    "upload": "Upload",
+    "library": "Library",
     "tokens": "Tokens",
     "admin": "Admin"
   },
@@ -30,6 +32,13 @@
     "title": "Images",
     "library": "Library",
     "emptyLibrary": "No images yet.",
+    "emptyRecent": "No recent uploads yet.",
+    "recentUploads": "Recent uploads",
+    "libraryError": "Library request failed.",
+    "groupSort": "Group sort",
+    "sortNewest": "Newest first",
+    "sortFilename": "Filename",
+    "items": "images",
     "role": "Role",
     "logout": "Sign out",
     "refresh": "Refresh",

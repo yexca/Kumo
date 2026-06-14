@@ -15,6 +15,8 @@
   "nav": {
     "label": "主导航",
     "images": "图片",
+    "upload": "上传",
+    "library": "图库",
     "tokens": "Token",
     "admin": "管理"
   },
@@ -30,6 +32,13 @@
     "title": "图片",
     "library": "图库",
     "emptyLibrary": "还没有图片。",
+    "emptyRecent": "还没有最近上传。",
+    "recentUploads": "最近上传",
+    "libraryError": "图库请求失败。",
+    "groupSort": "组内排序",
+    "sortNewest": "最新优先",
+    "sortFilename": "按文件名",
+    "items": "张图片",
     "role": "角色",
     "logout": "退出",
     "refresh": "刷新",

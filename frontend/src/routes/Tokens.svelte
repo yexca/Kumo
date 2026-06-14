@@ -73,7 +73,8 @@
       <p>{user.display_name || user.username} · {t('images.role')}: {user.role}</p>
     </div>
     <nav class="topnav" aria-label={t('nav.label')}>
-      <button class="secondary" type="button" on:click={() => onNavigate('images')}>{t('nav.images')}</button>
+      <button class="secondary" type="button" on:click={() => onNavigate('upload')}>{t('nav.upload')}</button>
+      <button class="secondary" type="button" on:click={() => onNavigate('library')}>{t('nav.library')}</button>
       <button class="secondary" type="button" on:click={() => onNavigate('tokens')}>{t('nav.tokens')}</button>
       {#if permissions.includes('users.update') || permissions.includes('audit.view')}
         <button class="secondary" type="button" on:click={() => onNavigate('admin')}>{t('nav.admin')}</button>

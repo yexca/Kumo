@@ -73,11 +73,17 @@ export function uploadImage(file, relativePath = '') {
   });
 }
 
-export function uploadBatch(files) {
+export function uploadBatch(files, options = {}) {
   const form = new FormData();
   for (const item of files) {
     form.append('files', item.file, item.file.name);
     form.append('relative_path', item.relativePath || '');
+  }
+  if (options.uploadKind) {
+    form.append('upload_kind', options.uploadKind);
+  }
+  if (options.sourceFolderName) {
+    form.append('source_folder_name', options.sourceFolderName);
   }
   return api('/api/v1/upload/batch', {
     method: 'POST',
@@ -85,8 +91,22 @@ export function uploadBatch(files) {
   });
 }
 
-export function listImages() {
-  return api('/api/v1/images');
+export function listImages(options = {}) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined && value !== null && value !== '') params.set(key, value);
+  }
+  const query = params.toString();
+  return api(`/api/v1/images${query ? `?${query}` : ''}`);
+}
+
+export function listLibrary(options = {}) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(options)) {
+    if (value !== undefined && value !== null && value !== '') params.set(key, value);
+  }
+  const query = params.toString();
+  return api(`/api/v1/library${query ? `?${query}` : ''}`);
 }
 
 export function deleteImage(id) {

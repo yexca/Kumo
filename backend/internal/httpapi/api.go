@@ -79,6 +79,7 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/tokens", a.listTokens)
 	mux.HandleFunc("DELETE /api/v1/tokens/{id}", a.deleteToken)
 	mux.HandleFunc("GET /api/v1/images", a.listImages)
+	mux.HandleFunc("GET /api/v1/library", a.library)
 	mux.HandleFunc("GET /api/v1/images/{id}", a.getImage)
 	mux.HandleFunc("DELETE /api/v1/images/{id}", a.deleteImage)
 	mux.HandleFunc("POST /api/v1/images/{id}/signed-url", a.createSignedURL)
@@ -162,7 +163,10 @@ func (a *API) uploadBatch(w http.ResponseWriter, r *http.Request) {
 	if len(relativePaths) == 0 {
 		relativePaths = values(r.MultipartForm, "relative_paths")
 	}
-	result, err := a.images.CreateBatch(r.Context(), user.ID, "web", files, relativePaths)
+	result, err := a.images.CreateBatchWithOptions(r.Context(), user.ID, "web", files, relativePaths, images.BatchOptions{
+		UploadKind:       firstValue(r.MultipartForm, "upload_kind"),
+		SourceFolderName: firstValue(r.MultipartForm, "source_folder_name"),
+	})
 	if err != nil {
 		code, message := images.PublicUploadError(err)
 		a.writeError(w, r, uploadHTTPStatus(code), code, message)
@@ -184,12 +188,31 @@ func (a *API) listImages(w http.ResponseWriter, r *http.Request) {
 		MIMEType:  r.URL.Query().Get("mime_type"),
 		FromDate:  r.URL.Query().Get("from"),
 		ToDate:    r.URL.Query().Get("to"),
+		Limit:     parseLimit(r.URL.Query().Get("limit"), 200, 500),
 	})
 	if err != nil {
 		a.writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.")
 		return
 	}
 	a.writeJSON(w, r, http.StatusOK, map[string]any{"images": result})
+}
+
+func (a *API) library(w http.ResponseWriter, r *http.Request) {
+	user, ok := a.requirePermission(w, r, rbac.ImagesViewOwn)
+	if !ok {
+		return
+	}
+	result, err := a.images.Library(r.Context(), images.LibraryOptions{
+		UserID:     user.ID,
+		ManageAll:  rbac.HasPermission(user.Role, rbac.ImagesManageAll),
+		GroupLimit: parseLimit(r.URL.Query().Get("limit"), 50, 200),
+		ImageSort:  r.URL.Query().Get("image_sort"),
+	})
+	if err != nil {
+		a.writeError(w, r, http.StatusInternalServerError, "internal_error", "Internal server error.")
+		return
+	}
+	a.writeJSON(w, r, http.StatusOK, map[string]any{"groups": result})
 }
 
 func (a *API) getImage(w http.ResponseWriter, r *http.Request) {

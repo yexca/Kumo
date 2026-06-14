@@ -63,6 +63,56 @@ func TestCreateBatchAllowsPartialSuccess(t *testing.T) {
 	}
 }
 
+func TestFolderBatchCreatesLibraryGroup(t *testing.T) {
+	conn, err := db.Open(filepath.Join(t.TempDir(), "app.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := db.RunMigrations(conn, filepath.Join("..", "..", "migrations")); err != nil {
+		t.Fatal(err)
+	}
+	userID := uuid.NewString()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err = conn.Exec(`INSERT INTO users(id, username, display_name, password_hash, role, status, created_at, updated_at)
+		VALUES (?, 'uploader', 'Uploader', 'unused', 'uploader', 'active', ?, ?)`, userID, now, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	files := multipartFiles(t, []testUploadFile{
+		{name: "b.png", content: append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, []byte("payload-b")...)},
+		{name: "a.png", content: append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}, []byte("payload-a")...)},
+	})
+	svc := NewService(conn, config.Config{
+		PublicBaseURL:  "http://localhost:7651",
+		UploadPath:     t.TempDir(),
+		MaxUploadBytes: 1024 * 1024,
+		MaxBatchFiles:  10,
+	}, storage.NewLocalFS(t.TempDir()))
+
+	result, err := svc.CreateBatchWithOptions(context.Background(), userID, "test", files, []string{"Photos/b.png", "Photos/a.png"}, BatchOptions{UploadKind: "folder"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.UploadKind != "folder" || !strings.HasPrefix(result.DisplayName, "Photos-") {
+		t.Fatalf("unexpected folder batch: %+v", result)
+	}
+	groups, err := svc.Library(context.Background(), LibraryOptions{UserID: userID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 1 {
+		t.Fatalf("groups count = %d", len(groups))
+	}
+	if groups[0].DisplayName != result.DisplayName || groups[0].Sort != "filename_asc" {
+		t.Fatalf("unexpected group: %+v", groups[0])
+	}
+	if len(groups[0].Images) != 2 || groups[0].Images[0].OriginalFilename != "a.png" {
+		t.Fatalf("unexpected image order: %+v", groups[0].Images)
+	}
+}
+
 type testUploadFile struct {
 	name    string
 	content []byte
