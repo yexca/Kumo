@@ -12,6 +12,11 @@
     "light": "浅色模式",
     "dark": "深色模式"
   },
+  "app": {
+    "brand": "自托管",
+    "title": "Image Host",
+    "subtitle": "小团队图床"
+  },
   "nav": {
     "label": "主导航",
     "images": "图片",
@@ -30,6 +35,7 @@
   },
   "images": {
     "title": "图片",
+    "subtitle": "上传、浏览和管理你的图库。",
     "library": "图库",
     "emptyLibrary": "还没有图片。",
     "emptyRecent": "还没有最近上传。",
@@ -60,6 +66,7 @@
   },
   "tokens": {
     "title": "API Token",
+    "subtitle": "为上传和集成创建 Bearer Token。",
     "create": "创建 Token",
     "name": "名称",
     "list": "Token 列表",
@@ -75,6 +82,7 @@
   },
   "admin": {
     "title": "管理后台",
+    "subtitle": "管理用户、设置、规则和日志。",
     "users": "用户",
     "images": "图片",
     "settings": "设置",

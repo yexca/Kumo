@@ -22,11 +22,11 @@
     updateAdminUser
   } from '../api/client.js';
   import { t } from '../i18n/index.js';
-  import LanguageSwitch from '../components/LanguageSwitch.svelte';
-  import ThemeSwitch from '../components/ThemeSwitch.svelte';
+  import AppShell from '../components/AppShell.svelte';
 
   export let user;
   export let permissions = [];
+  export let current = 'admin';
   export let onLogout;
   export let onNavigate;
 
@@ -356,23 +356,7 @@
   }
 </script>
 
-<main class="app-screen">
-  <header class="topbar">
-    <div>
-      <h1>{t('admin.title')}</h1>
-      <p>{user.display_name || user.username} · {t('images.role')}: {user.role}</p>
-    </div>
-    <nav class="topnav" aria-label={t('nav.label')}>
-      <button class="secondary" type="button" on:click={() => onNavigate('upload')}>{t('nav.upload')}</button>
-      <button class="secondary" type="button" on:click={() => onNavigate('library')}>{t('nav.library')}</button>
-      <button class="secondary" type="button" on:click={() => onNavigate('tokens')}>{t('nav.tokens')}</button>
-      <button class="secondary" type="button" on:click={() => onNavigate('admin')}>{t('nav.admin')}</button>
-      <ThemeSwitch />
-      <LanguageSwitch />
-      <button class="secondary" on:click={onLogout}>{t('images.logout')}</button>
-    </nav>
-  </header>
-
+<AppShell {user} {permissions} {current} title={t('admin.title')} subtitle={t('admin.subtitle')} {onLogout} {onNavigate}>
   <section class="workspace-grid single-column">
     <div class="tabs" role="tablist">
       <button class:active={tab === 'users'} class="secondary" type="button" on:click={() => (tab = 'users')}>{t('admin.users')}</button>
@@ -757,4 +741,4 @@
       </div>
     {/if}
   </section>
-</main>
+</AppShell>

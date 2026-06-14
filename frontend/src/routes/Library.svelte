@@ -3,11 +3,11 @@
   import { Copy, ExternalLink, Link, Trash2 } from '@lucide/svelte';
   import { createSignedURL, deleteImage, listLibrary } from '../api/client.js';
   import { t } from '../i18n/index.js';
-  import LanguageSwitch from '../components/LanguageSwitch.svelte';
-  import ThemeSwitch from '../components/ThemeSwitch.svelte';
+  import AppShell from '../components/AppShell.svelte';
 
   export let user;
   export let permissions = [];
+  export let current = 'library';
   export let onLogout;
   export let onNavigate;
 
@@ -24,7 +24,6 @@
   let previewZoomed = false;
 
   $: canDelete = permissions.includes('images.delete_own');
-  $: canAdmin = permissions.includes('users.update') || permissions.includes('audit.view');
 
   onMount(refreshLibrary);
 
@@ -152,25 +151,7 @@
 
 <svelte:window on:keydown={handlePreviewKeydown} />
 
-<main class="app-screen">
-  <header class="topbar">
-    <div>
-      <h1>{t('images.library')}</h1>
-      <p>{user.display_name || user.username} · {t('images.role')}: {user.role}</p>
-    </div>
-    <nav class="topnav" aria-label={t('nav.label')}>
-      <button class="secondary" type="button" on:click={() => onNavigate('upload')}>{t('nav.upload')}</button>
-      <button class="secondary" type="button" on:click={() => onNavigate('library')}>{t('nav.library')}</button>
-      <button class="secondary" type="button" on:click={() => onNavigate('tokens')}>{t('nav.tokens')}</button>
-      {#if canAdmin}
-        <button class="secondary" type="button" on:click={() => onNavigate('admin')}>{t('nav.admin')}</button>
-      {/if}
-      <ThemeSwitch />
-      <LanguageSwitch />
-      <button class="secondary" on:click={onLogout}>{t('images.logout')}</button>
-    </nav>
-  </header>
-
+<AppShell {user} {permissions} {current} title={t('images.library')} subtitle={t('images.subtitle')} {onLogout} {onNavigate}>
   <section class="workspace-grid single-column">
     <div class="section-heading">
       <h2>{t('images.library')}</h2>
@@ -314,7 +295,7 @@
       </div>
     {/if}
   </section>
-</main>
+</AppShell>
 
 {#if previewImage}
   <div class="image-viewer" role="dialog" aria-modal="true" aria-label={t('images.preview')}>

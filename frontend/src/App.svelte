@@ -36,13 +36,13 @@
 {:else if $session.authenticated}
   {#key $session.locale}
     {#if view === 'tokens'}
-      <Tokens user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
+      <Tokens user={$session.user} permissions={$session.permissions} current={view} onLogout={logout} onNavigate={navigate} />
     {:else if view === 'library'}
-      <Library user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
+      <Library user={$session.user} permissions={$session.permissions} current={view} onLogout={logout} onNavigate={navigate} />
     {:else if view === 'admin' && canAdmin}
-      <Admin user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
+      <Admin user={$session.user} permissions={$session.permissions} current={view} onLogout={logout} onNavigate={navigate} />
     {:else}
-      <ImagesHome user={$session.user} permissions={$session.permissions} onLogout={logout} onNavigate={navigate} />
+      <ImagesHome user={$session.user} permissions={$session.permissions} current={view} onLogout={logout} onNavigate={navigate} />
     {/if}
   {/key}
 {:else}

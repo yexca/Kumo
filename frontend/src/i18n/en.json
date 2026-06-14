@@ -12,6 +12,11 @@
     "light": "Light mode",
     "dark": "Dark mode"
   },
+  "app": {
+    "brand": "Self-hosted",
+    "title": "Image Host",
+    "subtitle": "Small team image hosting"
+  },
   "nav": {
     "label": "Primary navigation",
     "images": "Images",
@@ -30,6 +35,7 @@
   },
   "images": {
     "title": "Images",
+    "subtitle": "Upload, browse, and manage your library.",
     "library": "Library",
     "emptyLibrary": "No images yet.",
     "emptyRecent": "No recent uploads yet.",
@@ -60,6 +66,7 @@
   },
   "tokens": {
     "title": "API Tokens",
+    "subtitle": "Create bearer tokens for uploads and integrations.",
     "create": "Create token",
     "name": "Name",
     "list": "Tokens",
@@ -75,6 +82,7 @@
   },
   "admin": {
     "title": "Admin",
+    "subtitle": "Manage users, settings, rules, and logs.",
     "users": "Users",
     "images": "Images",
     "settings": "Settings",
