@@ -1,5 +1,11 @@
 .git
+.env
+.env.*
+!.env.example
+data
 dev_documents
+documents
+env
 **/node_modules
 **/dist
 **/.svelte-kit

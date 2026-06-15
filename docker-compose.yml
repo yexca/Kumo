@@ -1,6 +1,6 @@
 services:
   backend:
-    image: kumo-backend
+    image: yexca/kumo-backend:0.1.0
     build:
       context: ./backend
     environment:
@@ -29,7 +29,7 @@ services:
       - "8080"
 
   frontend:
-    image: kumo-frontend
+    image: yexca/kumo-frontend:0.1.0
     build:
       context: ./frontend
     environment:
